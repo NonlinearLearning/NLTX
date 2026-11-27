@@ -5,63 +5,47 @@ using Arch.System;
 namespace Terraria.Share.Entities;
 
 /// <summary>
-/// Associates one Arch system with an explicit NSSLC server phase.
+/// Associates one Arch system with its stable identity.
 /// </summary>
+/// <remarks>
+/// A registration always carries a key. There is no keyless form and no synthetic identity: a
+/// system that cannot name itself with a <see cref="ComponentSystemType"/> member cannot be
+/// registered at all, which is what makes a registration set a closed, checkable collection rather
+/// than a list that grows by whatever a caller happens to write down.
+/// </remarks>
 public sealed class EcsServerSystemRegistration
 {
-  /// <summary>
-  /// Creates a legacy registration without dependency metadata.
-  /// </summary>
-  /// <remarks>
-  /// Legacy registrations remain usable for callers that only need the fixed Simulation phase.
-  /// They receive a synthetic schedule key inside <see cref="EcsServer"/> and cannot be dependency
-  /// targets. New composition roots should use the keyed constructor.
-  /// </remarks>
+  /// <summary>Creates a registration.</summary>
+  /// <param name="key">The closed-enum identity of this system.</param>
+  /// <param name="system">The Arch system to run.</param>
+  /// <param name="reason">Why this registration exists, in one sentence.</param>
+  /// <param name="reads">Components this system needs from an earlier system of the same tick.</param>
+  /// <param name="writes">Components this system produces for a later system of the same tick.</param>
+  /// <param name="structurallyWrites">
+  /// Whether this system creates, destroys or restructures entities. The barrier must run after
+  /// every such system, so a wrong value here is a tick that silently drops entities.
+  /// </param>
+  /// <param name="readsFreshEntities">
+  /// Whether this system needs an entity created earlier in the same tick. The barrier must run
+  /// before every such system, so a wrong value here is a tick that silently reads last tick's world.
+  /// </param>
+  /// <exception cref="ArgumentOutOfRangeException">
+  /// <paramref name="key"/> is not a defined member.
+  /// </exception>
+  /// <exception cref="ArgumentNullException"><paramref name="system"/> is null.</exception>
+  /// <exception cref="ArgumentException"><paramref name="reason"/> is empty whitespace.</exception>
   public EcsServerSystemRegistration(
-      EcsServerPhase phase,
-      ISystem<EcsServerTickContext> system)
-      : this(
-          phase,
-          (string?)null,
-          system,
-          (IEnumerable<string>?)null,
-          (IEnumerable<string>?)null,
-          (string?)null,
-          requireKey: false)
-  {
-  }
-
-  /// <summary>
-  /// Creates a registration with explicit phase-local dependency metadata.
-  /// </summary>
-  public EcsServerSystemRegistration(
-      EcsServerPhase phase,
-      string key,
+      ComponentSystemType key,
       ISystem<EcsServerTickContext> system,
-      IEnumerable<string>? before = null,
-      IEnumerable<string>? after = null,
-      string? reason = null)
-      : this(phase, key, system, before, after, reason, requireKey: true)
+      string? reason = null,
+      IEnumerable<Type>? reads = null,
+      IEnumerable<Type>? writes = null,
+      bool structurallyWrites = false,
+      bool readsFreshEntities = false)
   {
-  }
-
-  private EcsServerSystemRegistration(
-      EcsServerPhase phase,
-      string? key,
-      ISystem<EcsServerTickContext> system,
-      IEnumerable<string>? before,
-      IEnumerable<string>? after,
-      string? reason,
-      bool requireKey)
-  {
-    if (!Enum.IsDefined(phase))
+    if (!Enum.IsDefined(key))
     {
-      throw new ArgumentOutOfRangeException(nameof(phase));
-    }
-
-    if (requireKey)
-    {
-      ValidateKey(key, nameof(key));
+      throw new ArgumentOutOfRangeException(nameof(key));
     }
 
     ArgumentNullException.ThrowIfNull(system);
@@ -72,63 +56,70 @@ public sealed class EcsServerSystemRegistration
           nameof(reason));
     }
 
-    Phase = phase;
     Key = key;
     System = system;
-    Before = CopyKeys(before, nameof(before));
-    After = CopyKeys(after, nameof(after));
     Reason = reason;
+    Reads = CopyTypes(reads, nameof(reads));
+    Writes = CopyTypes(writes, nameof(writes));
+    StructurallyWrites = structurallyWrites;
+    ReadsFreshEntities = readsFreshEntities;
   }
 
-  public EcsServerPhase Phase { get; }
-
-  /// <summary>
-  /// Gets the stable composition-root key, or null for a legacy unkeyed registration.
-  /// </summary>
-  public string? Key { get; }
+  /// <summary>Gets the composition-root identity of this registration.</summary>
+  public ComponentSystemType Key { get; }
 
   public ISystem<EcsServerTickContext> System { get; }
-
-  /// <summary>Gets same-phase keys that must run after this registration.</summary>
-  public IReadOnlyList<string> Before { get; }
-
-  /// <summary>Gets same-phase keys that must run before this registration.</summary>
-  public IReadOnlyList<string> After { get; }
 
   /// <summary>Gets the human-readable reason for the dependency metadata.</summary>
   public string? Reason { get; }
 
-  private static void ValidateKey(string? key, string parameterName)
-  {
-    if (string.IsNullOrWhiteSpace(key) || key != key.Trim())
-    {
-      throw new ArgumentException(
-          "Registration keys must contain non-whitespace text without surrounding whitespace.",
-          parameterName);
-    }
-  }
+  /// <summary>
+  /// Gets the component types this registration requires from an earlier registration of the same
+  /// phase, or an empty list when it declares none.
+  /// </summary>
+  /// <remarks>
+  /// This is not a description of everything the system touches. It is only the set of reads that
+  /// must observe a value produced earlier in the same tick. A read that tolerates the previous
+  /// tick's value has to stay out, because declaring it would demand an edge the phase cannot
+  /// satisfy without a cycle.
+  /// </remarks>
+  public IReadOnlyList<Type> Reads { get; }
 
-  private static IReadOnlyList<string> CopyKeys(
-      IEnumerable<string>? keys,
+  /// <summary>Gets the component types this registration produces for later registrations.</summary>
+  public IReadOnlyList<Type> Writes { get; }
+
+  /// <summary>Legacy role metadata retained for source compatibility while the barrier contract is disabled.</summary>
+  public bool StructurallyWrites { get; }
+
+  /// <summary>Legacy role metadata retained for source compatibility while the barrier contract is disabled.</summary>
+  public bool ReadsFreshEntities { get; }
+
+  private static IReadOnlyList<Type> CopyTypes(
+      IEnumerable<Type>? types,
       string parameterName)
   {
-    if (keys is null)
+    if (types is null)
     {
-      return Array.Empty<string>();
+      return Array.Empty<Type>();
     }
 
-    List<string> copied = [];
-    HashSet<string> seen = new(StringComparer.Ordinal);
-    foreach (string? key in keys)
+    List<Type> copied = [];
+    HashSet<Type> seen = [];
+    foreach (Type? type in types)
     {
-      ValidateKey(key, parameterName);
-      if (!seen.Add(key!))
+      if (type is null)
       {
         throw new ArgumentException(
-            $"Dependency key '{key}' is repeated in one registration.", parameterName);
+            "A declared read or write component type cannot be null.", parameterName);
       }
 
-      copied.Add(key);
+      if (!seen.Add(type))
+      {
+        throw new ArgumentException(
+            $"Component type '{type.Name}' is repeated in one registration.", parameterName);
+      }
+
+      copied.Add(type);
     }
 
     return copied.AsReadOnly();

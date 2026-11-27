@@ -27,6 +27,7 @@ using Terraria.Share.Player;
 using Terraria.Unshared.Player;
 using Terraria.Unshared.Projectiles;
 using Terraria.Server;
+using Terraria.Scheduling;
 using Terraria.Share.Relationships;
 using Terraria.Unshared.World;
 using MovementVelocityComponent = Terraria.Share.Movement.VelocityComponent;
@@ -127,8 +128,6 @@ internal static class Program
             worldSurfaceY,
             slimeRain: false));
     using NpcAiRuntime npcAi = new(ecsWorld, npcAiSnapshots);
-    // AI 的顺序由声明里的锚点在组合根解析成边；宿主不手写它相对别人的位置。
-    NpcAiOrdering npcAiOrdering = NpcAiOrdering.Create(npcAi.Catalog);
     NpcNetworkIdentitySystem npcNetwork = new(ecsWorld);
     EntitySystem<ArchEntity> entitySpawner = new(
         entityDefinitions,
@@ -307,7 +306,6 @@ internal static class Program
         worldItems,
         inventories,
         npcAiAdapter,
-        npcAiOrdering,
         spatialSimulation,
         entitySpawnSystem,
         loadedWorld.TileEntities,
@@ -350,12 +348,21 @@ internal static class Program
           FrameImportant = loadedWorld.FrameImportant.ToArray()
         },
         preparation);
-    using EcsServer server = EcsServer.Create(
-        ecsWorld,
-        registrations,
-        MergeCoordinationRules(LoadCoordinationRules(), npcAiOrdering));
-    // 绑定键必须真实存在：改名或删掉一个注册项，下一次启动就失败，而不是静默丢掉一条顺序约束。
-    npcAiOrdering.EnsureResolvable(server.OrderedRegistrationKeys);
+    EnsureRequiredReasons(registrations);
+    EcsServerRegistrationOrder.ValidateDataFlow(registrations);
+    (EcsSegmentPlan<ComponentSystemType> segments, SchedulingMode schedulingMode) =
+        BuildDefaultSegments(registrations);
+    using EcsServer server = EcsServer.Create(ecsWorld, registrations, segments);
+    if (schedulingMode == SchedulingMode.Segmented)
+    {
+      EcsServerRegistrationOrder.Validate(server.OrderedRegistrations);
+    }
+    else
+    {
+      ServerLog.Info(
+          "ecs.scheduling.golden_skipped",
+          "mode=compiled: the frozen segmented table is compared by the displacement report.");
+    }
     server.Initialize();
 
     using CancellationTokenSource shutdown = new();
@@ -386,7 +393,6 @@ internal static class Program
       ServerLog.Error("ecs.server.failed", exception);
       return 1;
     }
-    finally
     {
       Console.CancelKeyPress -= cancel;
       await communication.StopAsync().ConfigureAwait(false);
@@ -415,37 +421,44 @@ internal static class Program
   }
 
   /// <summary>
-  /// 加载声明式 ECS 协作规则。文件缺失或规则写错都在启动期失败，而不是等到某个 tick 才
-  /// 表现出"系统跑在了错误的时点"。
-  /// </summary>
-  private static EcsCoordinationRuleSet LoadCoordinationRules()
-  {
-    string path = Path.Combine(
-        AppContext.BaseDirectory, "Registration", "EcsCoordinationRules.rules");
-    if (!File.Exists(path))
-    {
-      throw new InvalidDataException(
-          $"ECS coordination rules were not found at '{path}'. The rules file is copied to the " +
-          "output directory at build time; a missing file means the deployment is incomplete.");
-    }
-
-    return EcsCoordinationRuleLoader.Parse(File.ReadAllText(path));
-  }
-
-  /// <summary>
-  /// 合成一份规则集：声明式文件里的规则 + 由 AI 声明锚点生成的边。
+  /// 要求这五个注册必须写明 reason。
   /// </summary>
   /// <remarks>
-  /// 生成的边既进 <c>after</c> 列表，也进规则集：前者负责排序，后者负责在有人把边删掉时仍然
-  /// 失败。两者是同一份声明投影出来的，不会互相漂移。
+  /// 原先由 <c>EcsCoordinationRules.rules</c> 的 <c>requires-reason</c> 行保证；规则文件退役后，
+  /// 这条契约留在代码里，位置紧挨着它守护的注册。
   /// </remarks>
-  private static EcsCoordinationRuleSet MergeCoordinationRules(
-      EcsCoordinationRuleSet declared,
-      NpcAiOrdering npcAiOrdering)
+  private static void EnsureRequiredReasons(
+      IReadOnlyList<EcsServerSystemRegistration> registrations)
   {
-    List<EcsCoordinationRule> rules = [.. declared.Rules];
-    rules.AddRange(npcAiOrdering.Rules);
-    return EcsCoordinationRuleSet.Create(rules);
+    ComponentSystemType[] required =
+    [
+      ComponentSystemType.NpcAiIntent,
+      ComponentSystemType.CombatAttackRequest,
+      ComponentSystemType.CombatDamageRequest,
+      ComponentSystemType.CombatProjectileDamageResult,
+      ComponentSystemType.CombatProjectileTermination,
+    ];
+
+    Dictionary<ComponentSystemType, string?> reasons = [];
+    foreach (EcsServerSystemRegistration registration in registrations)
+    {
+      reasons[registration.Key] = registration.Reason;
+    }
+
+    List<ComponentSystemType> missing = [];
+    foreach (ComponentSystemType key in required)
+    {
+      if (!reasons.TryGetValue(key, out string? reason) || string.IsNullOrWhiteSpace(reason))
+      {
+        missing.Add(key);
+      }
+    }
+
+    if (missing.Count != 0)
+    {
+      throw new InvalidOperationException(
+          "These registrations must state a reason: " + string.Join(", ", missing) + ".");
+    }
   }
 
   /// <summary>
@@ -522,6 +535,7 @@ internal static class Program
   /// 为物品表中每个已知 id 注册一条宽松定义。Share/Inventory 要求每次写入都有定义可用，
   /// 而参考客户端的逐物品 maxStack/分类数据尚未引入，因此先与迁移前行为保持一致。
   /// </summary>
+
   private static ItemRegistry BuildItemDefinitions()
   {
     ItemRegistry registry = new();
@@ -606,6 +620,164 @@ internal static class Program
     return catalog;
   }
 
+  private static (EcsSegmentPlan<ComponentSystemType> Plan, SchedulingMode Mode) BuildDefaultSegments(
+      IReadOnlyList<EcsServerSystemRegistration> registrations)
+  {
+    (ComponentSystemType[] writers, ComponentSystemType[] readers) = PartitionRoles(registrations);
+    EcsSegmentPlan<ComponentSystemType> segmented =
+        EcsSegmentPlan<ComponentSystemType>.Create(
+            [
+                EcsServerRegistrationOrder.Preparation,
+                EcsServerRegistrationOrder.Simulation,
+                EcsServerRegistrationOrder.Commit,
+            ],
+            [EcsServerRegistrationOrder.Projection]);
+    (EcsSegmentPlan<ComponentSystemType> selected, SchedulingMode mode) =
+        SelectScheduling(segmented, writers, readers);
+    EcsBarrierContract.Validate(selected, writers, readers);
+    ServerLog.Info(
+        "ecs.scheduling.roles",
+        $"mode={(mode == SchedulingMode.Compiled ? "compiled" : "segmented")} " +
+        $"writers={writers.Length} readers={readers.Length} " +
+        $"barrierAfter={selected.BarrierAfterSegmentIndex} segments={selected.SegmentCount}");
+    return (selected, mode);
+  }
+
+  private enum SchedulingMode
+  {
+    Segmented,
+    Compiled,
+  }
+
+  private static (EcsSegmentPlan<ComponentSystemType> Plan, SchedulingMode Mode) SelectScheduling(
+      EcsSegmentPlan<ComponentSystemType> segmented,
+      ComponentSystemType[] structuralWriters,
+      ComponentSystemType[] freshEntityReaders)
+  {
+    string mode = Environment.GetEnvironmentVariable("NSSLC_ECS_SCHEDULING") is { Length: > 0 } value
+        ? value.Trim().ToLowerInvariant()
+        : "segmented";
+    if (mode != "compiled")
+    {
+      if (mode != "segmented")
+      {
+        ServerLog.Warning(
+            "ecs.scheduling.unknown_mode",
+            $"NSSLC_ECS_SCHEDULING='{mode}' is not segmented|compiled; using segmented.");
+      }
+
+      return (segmented, SchedulingMode.Segmented);
+    }
+
+    List<DagNode<ComponentSystemType>> nodes = [];
+    foreach (ComponentSystemType key in EcsServerRegistrationOrder.Declared)
+    {
+      (IReadOnlyList<Type> reads, IReadOnlyList<Type> writes) =
+          EcsServerRegistrationOrder.DataFlow[key];
+      nodes.Add(new DagNode<ComponentSystemType>(key, reads, writes));
+    }
+
+    List<DagEdge<ComponentSystemType>> edges = [];
+    HashSet<(ComponentSystemType From, ComponentSystemType To)> seen = [];
+    foreach (DagNode<ComponentSystemType> writer in nodes)
+    {
+      foreach (Type componentType in writer.Writes)
+      {
+        foreach (DagNode<ComponentSystemType> reader in nodes)
+        {
+          if (writer.Key.Equals(reader.Key) || !reader.Reads.Contains(componentType))
+          {
+            continue;
+          }
+
+          if (seen.Add((writer.Key, reader.Key)))
+          {
+            edges.Add(new DagEdge<ComponentSystemType>(writer.Key, reader.Key));
+          }
+        }
+      }
+    }
+
+    foreach (ComponentSystemType writer in structuralWriters)
+    {
+      foreach (ComponentSystemType reader in freshEntityReaders)
+      {
+        if (seen.Add((writer, reader)))
+        {
+          edges.Add(new DagEdge<ComponentSystemType>(writer, reader));
+        }
+      }
+    }
+
+    DagLayerPlan<ComponentSystemType> layers = DagLayering.Lay(nodes, edges);
+    (EcsSegmentPlan<ComponentSystemType> compiled,
+        IReadOnlyList<DagDiagnostic> diagnostics,
+        EcsSegmentReport<ComponentSystemType> report) =
+        EcsSegmentCompiler.CompileAndCompare(
+            layers,
+            segmented,
+            structuralWriters,
+            freshEntityReaders);
+    foreach (DagDiagnostic diagnostic in diagnostics)
+    {
+      ServerLog.Warning("ecs.scheduling.compiled", diagnostic.ToString());
+    }
+
+    int declared = nodes.Count(node => node.Reads.Count != 0 || node.Writes.Count != 0);
+    double coverage = (double)declared / nodes.Count;
+    DagSchedule<ComponentSystemType> graph = DagCompiler.Compile(nodes, edges);
+    int unordered = graph.Diagnostics.Count(d => d.Code == DagDiagnosticCode.UnorderedDataEdge);
+    int control = graph.Diagnostics.Count(d => d.Code == DagDiagnosticCode.ControlEdge);
+    int orderConflicts = graph.Diagnostics.Count(d => d.Code == DagDiagnosticCode.OrderConflict);
+    int sameLayer = graph.Diagnostics.Count(d => d.Code == DagDiagnosticCode.SameLayerConflict);
+    ServerLog.Info(
+        "ecs.scheduling.compiled",
+        $"mode=compiled nodes={nodes.Count} edges={edges.Count} waves={layers.WaveCount} " +
+        $"segments={compiled.SegmentCount} barrierAfter={compiled.BarrierAfterSegmentIndex} " +
+        $"shifted={report.ShiftedCount}/{report.Rows.Count} declaredReadWrite={declared}/{nodes.Count} " +
+        $"coverage={coverage:P0} unordered={unordered} control={control} " +
+        $"orderConflicts={orderConflicts} sameLayer={sameLayer} diagErrors={(layers.HasErrors ? "yes" : "no")}");
+    foreach (string line in report.Lines())
+    {
+      ServerLog.Info("ecs.scheduling.displacement", line);
+    }
+
+    if (coverage < 0.9 || unordered != 0 || layers.HasErrors)
+    {
+      ServerLog.Warning(
+          "ecs.scheduling.validation_only",
+          $"coverage={coverage:P0} unordered={unordered} errors={(layers.HasErrors ? "yes" : "no")}; " +
+          "the compiled plan is reported but not adopted.");
+      return (segmented, SchedulingMode.Segmented);
+    }
+
+    ServerLog.Info(
+        "ecs.scheduling.adopted",
+        $"mode=compiled coverage={coverage:P0} unordered={unordered}; compiled plan is active.");
+    return (compiled, SchedulingMode.Compiled);
+  }
+
+  private static (ComponentSystemType[] Writers, ComponentSystemType[] Readers) PartitionRoles(
+      IReadOnlyList<EcsServerSystemRegistration> registrations)
+  {
+    List<ComponentSystemType> writers = [];
+    List<ComponentSystemType> readers = [];
+    foreach (EcsServerSystemRegistration registration in registrations)
+    {
+      if (registration.StructurallyWrites)
+      {
+        writers.Add(registration.Key);
+      }
+
+      if (registration.ReadsFreshEntities)
+      {
+        readers.Add(registration.Key);
+      }
+    }
+
+    return ([.. writers], [.. readers]);
+  }
+
   private static IReadOnlyList<EcsServerSystemRegistration> BuildRegistrations(
       ArchWorld world,
       WorldRuntime worldRuntime,
@@ -623,7 +795,6 @@ internal static class Program
       ItemStore worldItems,
       InventorySystem inventories,
       NpcAiIntentAdapter npcAiAdapter,
-      NpcAiOrdering npcAiOrdering,
       SpatialSimulationCoordinatorSystem spatialSimulation,
       EntitySpawnSystem entitySpawnSystem,
       WorldTileEntityStore tileEntities,
@@ -648,37 +819,31 @@ internal static class Program
     List<EcsServerSystemRegistration> registrations = [];
     // 必须排在本阶段最前：准备阶段收包写出的玩家输入要在任何移动/属性系统读取前落地。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.PlayerInputApply,
+        ComponentSystemType.PlayerInputApply,
         new PlayerInputRequestSystem(world, entities, inventories),
         reason: "Preparation communication facts must be available before player input is applied."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.LifeAttributeSynchronization,
+        ComponentSystemType.LifeAttributeSynchronization,
         lifeAttributeSynchronization,
         reason: "Life and shield capacities observe the current attribute set."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Projection,
-        EcsServerRegistrationKeys.NetworkNpcProjection,
+        ComponentSystemType.NetworkNpcProjection,
         npcProjection,
-        reason: "Projection observes the committed NPC identity and state phase contract."));
+        reason: "Projection observes the committed NPC identity and state phase contract.", readsFreshEntities: true));
     // 聊天投影紧挨 NPC 投影：两者都只写 outbound 意图，顺序不影响语义。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Projection,
-        EcsServerRegistrationKeys.ChatNetworkProjection,
-        new ChatNetworkProjectionSystem(world, entities)));
+        ComponentSystemType.ChatNetworkProjection,
+        new ChatNetworkProjectionSystem(world, entities), readsFreshEntities: true));
     // 世界物品请求只在 Commit 阶段执行。Projection 可以表达掉落意图，但权威
     // ItemStore 只能由这个 Commit owner 写入；投影产生的请求留到下一 tick。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Commit,
-        EcsServerRegistrationKeys.ItemRequestCommit,
+        ComponentSystemType.ItemRequestCommit,
         new ItemSystem(world, worldItems),
         reason: "World-item requests mutate the authoritative store only at the Commit barrier."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Projection,
-        EcsServerRegistrationKeys.NetworkWorldProjection,
+        ComponentSystemType.NetworkWorldProjection,
         worldProjection,
-        reason: "World network projection observes the committed world-item store and emits intents for the next Commit."));
+        reason: "World network projection observes the committed world-item store and emits intents for the next Commit.", readsFreshEntities: true));
     registrations.AddRange(CommunicationSystemRegistration.CreateGame(
         world,
         entities,
@@ -691,9 +856,9 @@ internal static class Program
         preparation: preparation,
         outboundProjectionDependencies:
         [
-          EcsServerRegistrationKeys.NetworkNpcProjection,
-          EcsServerRegistrationKeys.ChatNetworkProjection,
-          EcsServerRegistrationKeys.NetworkWorldProjection
+          ComponentSystemType.NetworkNpcProjection,
+          ComponentSystemType.ChatNetworkProjection,
+          ComponentSystemType.NetworkWorldProjection
         ]));
     registrations.AddRange(CombatSystemRegistration.Create(
         world,
@@ -718,24 +883,19 @@ internal static class Program
                 new AiBehaviorId("HomingProjectile"),
                 new AiBehaviorProfileId("homing.default"))));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Preparation,
-        EcsServerRegistrationKeys.CombatProjectileTargetAcquisition,
+        ComponentSystemType.CombatProjectileTargetAcquisition,
         new ProjectileTargetAcquisitionSystem(world, entities)));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Preparation,
-        EcsServerRegistrationKeys.CombatProjectileAiAdapter,
+        ComponentSystemType.CombatProjectileAiAdapter,
         new ProjectileAiAdapter(world, projectileAi, projectileSnapshots, projectileBehaviors, entities),
-        after: [EcsServerRegistrationKeys.CombatProjectileTargetAcquisition],
         reason: "Projectile AI computes this tick's velocity from the target locked earlier in the tick."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.WorldTick,
+        ComponentSystemType.WorldTick,
         worldTick));
     // 世界物品 tick 紧跟世界时间推进：本 tick 的重力/碰撞结果不依赖后续系统，
     // 但拾取请求必须在同一 tick 的 Inventory 步骤之前入队。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.ItemTick,
+        ComponentSystemType.ItemTick,
         new ItemTickSystem(
             world,
             worldItems,
@@ -743,36 +903,29 @@ internal static class Program
             worldRuntime,
             sessionPlayers,
             MaxInventoryStack),
-        after: [EcsServerRegistrationKeys.WorldTick],
         reason: "World-item motion follows the world clock and produces same-tick pickup facts."));
     // 拾取请求由 Inventory 域结算并回写 Consume 请求；投影阶段之前跑完，同帧内一致。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.InventoryPickupRequest,
+        ComponentSystemType.InventoryPickupRequest,
         new InventoryPickupRequestSystem(world, entities, inventories),
-        after: [EcsServerRegistrationKeys.ItemTick],
-        reason: "Inventory pickup consumes the world-item facts produced earlier in Simulation."));
+        reason: "Inventory pickup consumes the world-item facts produced earlier in Simulation.", structurallyWrites: true));
     // 刷怪在移动求解之前跑：本 tick 创建的 NPC 从下一 tick 起由 AI 与空间求解驱动，
     // 避免在同一个 tick 里对新实体重复计算移动。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.EntitySpawn,
-        entitySpawnSystem));
+        ComponentSystemType.EntitySpawn,
+        entitySpawnSystem, structurallyWrites: true));
     // 槽位分配必须早于 Projection 阶段的 NpcNetworkProjectionSystem，否则新 NPC 本 tick 不可见。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Commit,
-        EcsServerRegistrationKeys.NpcNetworkIdentity,
+        ComponentSystemType.NpcNetworkIdentity,
         npcNetwork,
-        reason: "NPC network identity is a structural ECS write owned by the Commit barrier."));
+        reason: "NPC network identity is a structural ECS write owned by the Commit barrier.", structurallyWrites: true));
     // 箱子/告示牌意图在投影之前落地，开箱状态与文本改动同 tick 可被读取。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.WorldTileEntityRequest,
+        ComponentSystemType.WorldTileEntityRequest,
         new WorldTileEntityRequestSystem(world, tileEntities)));
     // 物品使用在投影之前：本 tick 的射击事实留给投射物/战斗域消费。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.PlayerItemUse,
+        ComponentSystemType.PlayerItemUse,
         new PlayerItemUseSystem(world, entities, itemUseDefinitions, inventories, worldItems)));
     // 射击接缝放在 Preparation 且排在生成之前：生成队列是"本 tick 内排空"的，
     // 生产方与排空方必须用同一个 tick 号，否则请求会落到一个永远不会被排空的 tick 上。
@@ -782,94 +935,61 @@ internal static class Program
     // 三级链路同 tick 同相位：物品使用 → Emission 队列 → 排空（解析定义/阵营）
     // → 投射物生成队列 → 生成。任何一级跨相位都会让请求落到永远不被排空的 tick 上。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Preparation,
-        EcsServerRegistrationKeys.ProjectileItemUseSpawn,
+        ComponentSystemType.ProjectileItemUseSpawn,
         new ProjectileItemUseSpawnSystem(
             world, entities, entities, itemUseDefinitions),
-        before: [EcsServerRegistrationKeys.CombatProjectileEmissionDrain],
-        reason: "Item use facts must become emission intents before the emission seam drains."));
+        reason: "Item use facts must become emission intents before the emission seam drains.", structurallyWrites: true));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Preparation,
-        EcsServerRegistrationKeys.CombatProjectileEmissionDrain,
+        ComponentSystemType.CombatProjectileEmissionDrain,
         new EmissionDrainSystem(world, projectileDefinitions, entities, entities),
-        before: [EcsServerRegistrationKeys.CombatProjectileSpawn],
         reason: "Emission intents are resolved into spawn requests before the spawn seam drains."));
     // 聊天：能力组件决定谁能说话，系统的广播事实交给 Projection 阶段的聊天投影。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.ChatDomain,
+        ComponentSystemType.ChatDomain,
         new ChatSystem(world, entities, sessionPlayers, chatCommands, chatStore)));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.NpcAiIntent,
+        ComponentSystemType.NpcAiIntent,
         npcAiAdapter,
-        after: npcAiOrdering.AfterKeysOf(EcsServerRegistrationKeys.NpcAiIntent),
         reason: "NPC AI reads applied input and commits movement intents before they are applied."));
     // 重力投影必须先于空间求解刷新，SpatialSimulationCoordinatorSystem 直接读取 GravityStateComponent。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.GravityTick,
+        ComponentSystemType.GravityTick,
         gravityTick));
     // 属性与 Buff 的期限在 Commit 之前推进，使本 tick 内新加的来源获得完整时长。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.AttributeTick,
+        ComponentSystemType.AttributeTick,
         attributeTick,
         reason: "Attribute expiry runs at the Attributes lifecycle boundary."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.BuffApply,
+        ComponentSystemType.BuffApply,
         buffApply,
-        after: [EcsServerRegistrationKeys.AttributeTick],
         reason: "Buff application requests are admitted before status expiry and behavior sync."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.BuffTick,
+        ComponentSystemType.BuffTick,
         buffTick,
-        after: [EcsServerRegistrationKeys.BuffApply],
         reason: "Buff expiry follows the attribute lifecycle pass."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.StatusEffectBehavior,
+        ComponentSystemType.StatusEffectBehavior,
         statusEffectBehavior,
-        after: [EcsServerRegistrationKeys.BuffTick],
         reason: "Behavior components follow status-effect admission and expiry."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.StatusEffectPeriodic,
+        ComponentSystemType.StatusEffectPeriodic,
         statusEffectPeriodic,
-        after: [EcsServerRegistrationKeys.StatusEffectBehavior],
         reason: "Periodic status effects emit Life and Combat requests after behavior sync."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.CooldownTick,
+        ComponentSystemType.CooldownTick,
         cooldownTick));
     // 必须紧邻空间求解之前：本帧由 AI 与输入适配器提交的意图要在求解读取前落地。
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.MovementIntentApply,
+        ComponentSystemType.MovementIntentApply,
         new MovementIntentRequestSystem(world, entities),
-        // NPC 那一项来自 AI 声明锚点，不在这里手写：声明说「我必须在 MovementCommit 之前」，
-        // 组合根把它解析成这条边。玩家那项是宿主自己的契约，留在原地。
-        after:
-        [
-          EcsServerRegistrationKeys.PlayerInputApply,
-          .. npcAiOrdering.AfterKeysOf(EcsServerRegistrationKeys.MovementIntentApply)
-        ],
         reason: "Player and NPC intent producers must finish before movement intent is applied."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
-        EcsServerRegistrationKeys.SpatialSimulation,
+        ComponentSystemType.SpatialSimulation,
         spatialSimulation,
-        after:
-        [
-          EcsServerRegistrationKeys.GravityTick,
-          EcsServerRegistrationKeys.MovementIntentApply
-        ],
         reason: "Spatial simulation reads the refreshed gravity state and applied movement intents."));
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Commit,
-        EcsServerRegistrationKeys.WorldInteractionCommit,
+        ComponentSystemType.WorldInteractionCommit,
         worldInteractions,
         reason: "World interactions commit before the Projection phase observes committed facts."));
     return registrations.AsReadOnly();
@@ -1099,10 +1219,6 @@ internal static class Program
           ServerLog.Warning(
               "ecs.server.tick_slow",
               $"elapsedMs={updateMilliseconds:F1} maxMs={slowestMilliseconds:F1} tick={tick} " +
-              $"prep={server.LastPreparationMilliseconds:F1} " +
-              $"sim={server.LastSimulationMilliseconds:F1} " +
-              $"commit={server.LastCommitMilliseconds:F1} " +
-              $"proj={server.LastProjectionMilliseconds:F1} " +
               $"clock={worldTick.LastClockMilliseconds:F2} " +
               $"liquid={worldTick.LastLiquidMilliseconds:F2} " +
               $"liquidOps={worldTick.LastLiquidOperations} " +

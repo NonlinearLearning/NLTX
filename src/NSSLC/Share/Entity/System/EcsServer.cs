@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Arch.Core;
 using Arch.System;
+using Terraria.Scheduling;
 using ArchWorld = Arch.Core.World;
 
 namespace Terraria.Share.Entities;
@@ -14,36 +15,39 @@ namespace Terraria.Share.Entities;
 /// The host owns the server clock and calls <see cref="Update"/>. Arch.System owns system
 /// lifecycle dispatch; this type does not replace <see cref="Group{T}"/> with another scheduler.
 /// </summary>
+/// <remarks>
+/// The tick is one <see cref="EcsSegmentPlan{TKey}"/>: an ordered list of segments and exactly one
+/// structural barrier. The server does not derive an order of its own; it hands the plan to
+/// <see cref="EcsBarrierExecutor{TKey, TContext}"/> and supplies playback as the barrier callback.
+/// </remarks>
 public sealed class EcsServer : IDisposable
 {
-  private readonly IReadOnlyList<PhaseGroup> _phaseGroups;
+  private readonly EcsSegmentPlan<ComponentSystemType> _segmentPlan;
+  private readonly EcsBarrierExecutor<ComponentSystemType, EcsServerTickContext> _executor;
+  private readonly Action<EcsServerTickContext> _playbackBarrier;
   private readonly IReadOnlyList<EcsServerSystemRegistration> _orderedRegistrations;
-  private readonly IReadOnlyList<string> _orderedRegistrationKeys;
+  private readonly IReadOnlyList<ComponentSystemType> _orderedRegistrationKeys;
+  private readonly IReadOnlyList<TimedSystem> _timedSystems;
   private readonly EcsCoordinationRuleSet _coordinationRules;
   private readonly bool _ownsWorld;
+  private EcsServerCommandBuffer? _activeCommands;
   private long _lastTick = -1;
   private bool _initialized;
   private bool _updating;
   private bool _faulted;
   private bool _disposed;
 
-  public EcsServer(
-      ArchWorld world,
-      IEnumerable<ISystem<EcsServerTickContext>> systems,
-      bool ownsWorld = false)
-      : this(world, CreateSimulationRegistrations(systems), EcsCoordinationRuleSet.Empty, ownsWorld)
-  {
-  }
-
   private EcsServer(
       ArchWorld world,
       IEnumerable<EcsServerSystemRegistration> registrations,
       EcsCoordinationRuleSet coordinationRules,
+      EcsSegmentPlan<ComponentSystemType> segmentPlan,
       bool ownsWorld)
   {
     ArgumentNullException.ThrowIfNull(world);
     ArgumentNullException.ThrowIfNull(registrations);
     ArgumentNullException.ThrowIfNull(coordinationRules);
+    ArgumentNullException.ThrowIfNull(segmentPlan);
 
     List<EcsServerSystemRegistration> registrationList = [];
     List<ISystem<EcsServerTickContext>> registeredSystems = [];
@@ -77,67 +81,93 @@ public sealed class EcsServer : IDisposable
       registrationList.Add(registration);
     }
 
-    IReadOnlyList<ScheduledRegistration> schedule = BuildSchedule(registrationList);
-    ValidateCoordinationRules(schedule, coordinationRules);
-    World = world;
-    List<PhaseGroup> phaseGroups = [];
-    List<TimedSystem> timedSystems = [];
-    foreach (EcsServerPhase phase in Enum.GetValues<EcsServerPhase>())
-    {
-      List<ScheduledRegistration> phaseRegistrations = [];
-      foreach (ScheduledRegistration registration in schedule)
-      {
-        if (registration.Registration.Phase == phase)
-        {
-          phaseRegistrations.Add(registration);
-        }
-      }
+    // 注册声明序只作为段内的稳定破平和覆盖校验输入；段序由 segmentPlan 决定。
+    IReadOnlyList<ScheduledRegistration> schedule = ValidateRegistrations(registrationList);
 
-      phaseGroups.Add(new PhaseGroup(phase, phaseRegistrations, timedSystems));
+    World = world;
+    _segmentPlan = segmentPlan;
+    ValidateSegmentCoverage(_segmentPlan, schedule);
+
+    Dictionary<ComponentSystemType, EcsServerSystemRegistration> registrationByKey = [];
+    Dictionary<ComponentSystemType, ISystem<EcsServerTickContext>> systemsByKey = [];
+    List<TimedSystem> timedSystems = [];
+    foreach (ScheduledRegistration entry in schedule)
+    {
+      registrationByKey[entry.Key] = entry.Registration;
+      TimedSystem timedSystem = new(entry.Registration.System, entry.Key);
+      timedSystems.Add(timedSystem);
+      systemsByKey[entry.Key] = timedSystem;
     }
 
-    _timedSystems = [.. timedSystems];
+    _executor = EcsBarrierExecutor<ComponentSystemType, EcsServerTickContext>.Create(
+        _segmentPlan,
+        systemsByKey);
+    _timedSystems = timedSystems.AsReadOnly();
+    _playbackBarrier = PlaybackStructuralChanges;
 
-    _phaseGroups = phaseGroups.AsReadOnly();
-    _orderedRegistrations = schedule
-        .Select(static registration => registration.Registration)
-        .ToArray()
-        .AsReadOnly();
-    _orderedRegistrationKeys = schedule
-        .Select(static registration => registration.EffectiveKey)
-        .ToArray()
-        .AsReadOnly();
+    List<EcsServerSystemRegistration> orderedRegistrations = [];
+    List<ComponentSystemType> orderedKeys = [];
+    for (int segmentIndex = 0; segmentIndex < _executor.SegmentCount; segmentIndex++)
+    {
+      foreach (ComponentSystemType key in _executor.KeysOf(segmentIndex))
+      {
+        orderedRegistrations.Add(registrationByKey[key]);
+        orderedKeys.Add(key);
+      }
+    }
+
+    // 协作规则只能检查 tick 真正会走的顺序：计划排好的序才是权威，注册书写序不是。
+    ValidateCoordinationRules(orderedRegistrations, coordinationRules);
+    _orderedRegistrations = orderedRegistrations.AsReadOnly();
+    _orderedRegistrationKeys = orderedKeys.AsReadOnly();
     _coordinationRules = coordinationRules;
     _ownsWorld = ownsWorld;
   }
 
-  /// <summary>
-  /// Creates an NSSLC server with explicit phase registration.
-  /// </summary>
+  /// <summary>Creates an NSSLC server that runs the supplied segment plan.</summary>
+  /// <param name="world">The Arch world this server owns the update boundary for.</param>
+  /// <param name="registrations">The systems to run, with their keys.</param>
+  /// <param name="segmentPlan">The segments and the barrier position.</param>
+  /// <param name="ownsWorld">Whether disposing this server disposes the world.</param>
   public static EcsServer Create(
       ArchWorld world,
       IEnumerable<EcsServerSystemRegistration> registrations,
+      EcsSegmentPlan<ComponentSystemType> segmentPlan,
       bool ownsWorld = false)
   {
-    return new EcsServer(world, registrations, EcsCoordinationRuleSet.Empty, ownsWorld);
+    ArgumentNullException.ThrowIfNull(segmentPlan);
+    return new EcsServer(
+        world,
+        registrations,
+        EcsCoordinationRuleSet.Empty,
+        segmentPlan,
+        ownsWorld);
   }
 
-  /// <summary>
-  /// Creates an NSSLC server that must also satisfy the supplied coordination rules.
-  /// </summary>
+  /// <summary>Creates an NSSLC server that runs the supplied segment plan and coordination rules.</summary>
   /// <remarks>
-  /// The rules are evaluated against the schedule that the dependency graph already produced, so
-  /// they can only reject that schedule. A violation throws before any system is initialized, which
-  /// keeps a mis-declared collaboration contract from reaching the first tick.
+  /// The rules are evaluated against the order the plan produced, so they can only reject that
+  /// order. A violation throws before any system is initialized.
   /// </remarks>
+  /// <param name="world">The Arch world this server owns the update boundary for.</param>
+  /// <param name="registrations">The systems to run, with their keys.</param>
+  /// <param name="coordinationRules">Rules the planned order must also satisfy.</param>
+  /// <param name="ownsWorld">Whether disposing this server disposes the world.</param>
   public static EcsServer Create(
       ArchWorld world,
       IEnumerable<EcsServerSystemRegistration> registrations,
+      EcsSegmentPlan<ComponentSystemType> segmentPlan,
       EcsCoordinationRuleSet coordinationRules,
       bool ownsWorld = false)
   {
+    ArgumentNullException.ThrowIfNull(segmentPlan);
     ArgumentNullException.ThrowIfNull(coordinationRules);
-    return new EcsServer(world, registrations, coordinationRules, ownsWorld);
+    return new EcsServer(
+        world,
+        registrations,
+        coordinationRules,
+        segmentPlan,
+        ownsWorld);
   }
 
   /// <summary>The Arch world organized by this server boundary.</summary>
@@ -148,9 +178,50 @@ public sealed class EcsServer : IDisposable
       _orderedRegistrations;
 
   /// <summary>
-  /// Gets the effective keys in execution order. Legacy registrations use synthetic keys.
+  /// Gets the effective keys in execution order.
   /// </summary>
-  public IReadOnlyList<string> OrderedRegistrationKeys => _orderedRegistrationKeys;
+  /// <remarks>
+  /// Every position names a defined <see cref="ComponentSystemType"/> member, so the property is a
+  /// total report: a caller never sees a placeholder, a synthetic name, or null here.
+  /// </remarks>
+  public IReadOnlyList<ComponentSystemType> OrderedRegistrationKeys => _orderedRegistrationKeys;
+
+  /// <summary>Gets the segment plan this server runs.</summary>
+  public EcsSegmentPlan<ComponentSystemType> SegmentPlan => _segmentPlan;
+
+  /// <summary>Gets the last update's per-segment cost, in milliseconds.</summary>
+  public IReadOnlyList<double> SegmentMilliseconds => _executor.SegmentMilliseconds;
+
+  /// <summary>Gets a one-line description of the slowest segments from the last update.</summary>
+  public IReadOnlyList<string> DescribeSlowestSegments(int count = 3)
+  {
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+    if (count > _executor.SegmentCount)
+    {
+      count = _executor.SegmentCount;
+    }
+
+    List<int> order = new(_executor.SegmentCount);
+    for (int index = 0; index < _executor.SegmentCount; index++)
+    {
+      order.Add(index);
+    }
+
+    order.Sort((left, right) =>
+        _executor.SegmentMilliseconds[right].CompareTo(_executor.SegmentMilliseconds[left]));
+    List<string> lines = new(count);
+    for (int index = 0; index < count; index++)
+    {
+      int segment = order[index];
+      IReadOnlyList<ComponentSystemType> keys = _executor.KeysOf(segment);
+      string label = keys.Count <= 2
+          ? string.Join("+", keys)
+          : $"{keys[0]}+{keys.Count - 1}more";
+      lines.Add($"{segment}::{label}={_executor.SegmentMilliseconds[segment]:F1}ms");
+    }
+
+    return lines;
+  }
 
   /// <summary>Gets the coordination rules this server was built with.</summary>
   public IReadOnlyList<EcsCoordinationRule> CoordinationRules => _coordinationRules.Rules;
@@ -173,11 +244,7 @@ public sealed class EcsServer : IDisposable
 
     try
     {
-      foreach (PhaseGroup phaseGroup in _phaseGroups)
-      {
-        phaseGroup.Systems.Initialize();
-      }
-
+      _executor.Initialize();
       _initialized = true;
     }
     catch
@@ -186,27 +253,6 @@ public sealed class EcsServer : IDisposable
       throw;
     }
   }
-
-  /// <summary>
-  /// Runs one complete system group update. The host supplies the authoritative tick and time
-  /// step; no wall clock or background task is created here.
-  /// </summary>
-  /// <summary>
-  /// 上一 tick 各阶段的耗时（毫秒）。仅用于诊断定位尖峰落在哪个阶段；不参与调度决策。
-  /// </summary>
-  /// <remarks>
-  /// 副作用登记：读取本组属性不产生任何 I/O 或状态变更。写入发生在本类型执行各阶段时。
-  /// </remarks>
-  public double LastPreparationMilliseconds => _lastPhaseMilliseconds[0];
-  public double LastSimulationMilliseconds => _lastPhaseMilliseconds[1];
-  public double LastCommitMilliseconds => _lastPhaseMilliseconds[2];
-  public double LastProjectionMilliseconds => _lastPhaseMilliseconds[3];
-
-  private readonly double[] _lastPhaseMilliseconds = new double[4];
-  private readonly TimedSystem[] _timedSystems;
-
-  private ref double LastPhaseMilliseconds(EcsServerPhase phase) =>
-      ref _lastPhaseMilliseconds[(int)phase];
 
   /// <summary>
   /// 按累计耗时从高到低列出最慢的若干个系统，供定位单 tick 尖峰来自哪个系统。
@@ -228,6 +274,14 @@ public sealed class EcsServer : IDisposable
     ];
   }
 
+  /// <summary>
+  /// Runs one complete system group update. The host supplies the authoritative tick and time
+  /// step; no wall clock or background task is created here.
+  /// </summary>
+  /// <remarks>
+  /// 一个 tick 按计划的段序运行，并在计划屏障位恰好播放一次结构命令。
+  /// 屏障未执行是缺陷，不能静默延迟到 tick 末尾。
+  /// </remarks>
   public void Update(long tick, float deltaTime)
   {
     EnsureUsable();
@@ -255,45 +309,37 @@ public sealed class EcsServer : IDisposable
 
     using EcsServerCommandBuffer commands = new(World, tick, nameof(EcsServer));
     var context = new EcsServerTickContext(World, tick, deltaTime, commands);
+    _activeCommands = commands;
     _updating = true;
     try
     {
-      foreach (PhaseGroup phaseGroup in _phaseGroups)
-      {
-        long phaseStarted = Stopwatch.GetTimestamp();
-        if (phaseGroup.Phase == EcsServerPhase.Projection && !commands.IsPlayedBack)
-        {
-          commands.Playback(World);
-        }
-
-        phaseGroup.Systems.BeforeUpdate(in context);
-        phaseGroup.Systems.Update(in context);
-        phaseGroup.Systems.AfterUpdate(in context);
-
-        if (phaseGroup.Phase == EcsServerPhase.Commit && !commands.IsPlayedBack)
-        {
-          commands.Playback(World);
-        }
-
-        LastPhaseMilliseconds(phaseGroup.Phase) =
-            (Stopwatch.GetTimestamp() - phaseStarted) * 1000d / Stopwatch.Frequency;
-      }
-
+      _executor.Update(in context, _playbackBarrier);
       if (!commands.IsPlayedBack)
       {
-        commands.Playback(World);
+        throw new InvalidOperationException(
+            "The ECS tick finished without playing back the structural command buffer; the " +
+            "barrier segment of the plan never ran.");
       }
 
       _lastTick = tick;
     }
-    catch
+    catch (Exception failure)
     {
       _faulted = true;
+      // 50 个系统里抛一个，光看栈要翻很久：把失败的系统键附在消息前，原异常与栈照原样保留。
+      ComponentSystemType? key = _executor.LastFailureKey;
+      if (key is not null && !failure.Message.Contains(key.Value.ToString(), StringComparison.Ordinal))
+      {
+        throw new InvalidOperationException(
+            $"ECS tick {tick} failed in system '{key.Value}': {failure.Message}", failure);
+      }
+
       throw;
     }
     finally
     {
       _updating = false;
+      _activeCommands = null;
     }
   }
 
@@ -307,10 +353,7 @@ public sealed class EcsServer : IDisposable
     _disposed = true;
     try
     {
-      foreach (PhaseGroup phaseGroup in _phaseGroups)
-      {
-        phaseGroup.Systems.Dispose();
-      }
+      _executor.Dispose();
     }
     finally
     {
@@ -331,24 +374,38 @@ public sealed class EcsServer : IDisposable
     }
   }
 
-  private static IReadOnlyList<EcsServerSystemRegistration> CreateSimulationRegistrations(
-      IEnumerable<ISystem<EcsServerTickContext>> systems)
+  /// <summary>
+  /// Rejects a plan that does not name every registration exactly once before the first update.
+  /// </summary>
+  private static void ValidateSegmentCoverage(
+      EcsSegmentPlan<ComponentSystemType> plan,
+      IReadOnlyList<ScheduledRegistration> schedule)
   {
-    ArgumentNullException.ThrowIfNull(systems);
-
-    List<EcsServerSystemRegistration> registrations = [];
-    foreach (ISystem<EcsServerTickContext>? system in systems)
+    List<ComponentSystemType> keys = new(schedule.Count);
+    foreach (ScheduledRegistration entry in schedule)
     {
-      if (system is null)
-      {
-        throw new ArgumentException(
-            "The NSSLC ECS system collection cannot contain null values.", nameof(systems));
-      }
-
-      registrations.Add(new EcsServerSystemRegistration(EcsServerPhase.Simulation, system));
+      keys.Add(entry.Key);
     }
 
-    return registrations.AsReadOnly();
+    IReadOnlyList<string> findings = plan.ValidateCoverage(keys);
+    if (findings.Count == 0)
+    {
+      return;
+    }
+
+    throw new EcsServerSchedulingException(
+        EcsServerSchedulingFailureKind.MissingDependency,
+        "The segment plan does not describe the registrations exactly: " +
+        string.Join(" | ", findings));
+  }
+
+  /// <summary>Plays the active tick command buffer at the plan's single barrier.</summary>
+  private void PlaybackStructuralChanges(EcsServerTickContext context)
+  {
+    EcsServerCommandBuffer commands = _activeCommands ??
+        throw new InvalidOperationException(
+            "The ECS tick barrier ran outside an update; no command buffer is active.");
+    commands.Playback(World);
   }
 
   /// <summary>
@@ -356,7 +413,7 @@ public sealed class EcsServer : IDisposable
   /// contract review sees the whole gap in one run instead of one line per rebuild.
   /// </summary>
   private static void ValidateCoordinationRules(
-      IReadOnlyList<ScheduledRegistration> schedule,
+      IReadOnlyList<EcsServerSystemRegistration> orderedRegistrations,
       EcsCoordinationRuleSet rules)
   {
     if (rules.Count == 0)
@@ -364,13 +421,13 @@ public sealed class EcsServer : IDisposable
       return;
     }
 
-    Dictionary<string, int> positions = new(StringComparer.Ordinal);
-    Dictionary<string, ScheduledRegistration> byKey = new(StringComparer.Ordinal);
-    for (int index = 0; index < schedule.Count; index++)
+    Dictionary<ComponentSystemType, int> positions = [];
+    Dictionary<ComponentSystemType, EcsServerSystemRegistration> byKey = [];
+    for (int index = 0; index < orderedRegistrations.Count; index++)
     {
-      ScheduledRegistration entry = schedule[index];
-      positions[entry.EffectiveKey] = index;
-      byKey[entry.EffectiveKey] = entry;
+      EcsServerSystemRegistration entry = orderedRegistrations[index];
+      positions[entry.Key] = index;
+      byKey[entry.Key] = entry;
     }
 
     List<string> violations = [];
@@ -379,10 +436,8 @@ public sealed class EcsServer : IDisposable
       string? violation = rule.Kind switch
       {
         EcsCoordinationRuleKind.Before => ValidateBefore(rule, positions),
-        EcsCoordinationRuleKind.RequiresPhase => ValidatePhase(rule, byKey),
-        EcsCoordinationRuleKind.RequiresDependency => ValidateDependency(rule, byKey),
         EcsCoordinationRuleKind.RequiresReason => ValidateReason(rule, byKey),
-        _ => $"Unsupported coordination rule '{rule.Text}'."
+        _ => $"Unsupported coordination rule kind '{rule.Kind}' on key '{rule.Key}'."
       };
       if (violation is not null)
       {
@@ -403,345 +458,79 @@ public sealed class EcsServer : IDisposable
 
   private static string? ValidateBefore(
       in EcsCoordinationRule rule,
-      IReadOnlyDictionary<string, int> positions)
+      IReadOnlyDictionary<ComponentSystemType, int> positions)
   {
     string? missing = null;
     if (!positions.ContainsKey(rule.Key))
     {
-      missing = rule.Key;
+      missing = rule.Key.ToString();
     }
-    else if (!positions.ContainsKey(rule.OtherKey!))
+    else if (!positions.ContainsKey(rule.OtherKey!.Value))
     {
-      missing = rule.OtherKey;
+      missing = rule.OtherKey.Value.ToString();
     }
 
     if (missing is not null)
     {
-      return $"'{rule.Text}' names unregistered key '{missing}'.";
+      return $"rule before {rule.Key} {rule.OtherKey} names unregistered key '{missing}'.";
     }
 
-    return positions[rule.Key] < positions[rule.OtherKey!]
+    return positions[rule.Key] < positions[rule.OtherKey!.Value]
         ? null
-        : $"'{rule.Text}' requires '{rule.Key}' to run before '{rule.OtherKey}'.";
-  }
-
-  private static string? ValidatePhase(
-      in EcsCoordinationRule rule,
-      IReadOnlyDictionary<string, ScheduledRegistration> byKey)
-  {
-    if (!byKey.TryGetValue(rule.Key, out ScheduledRegistration? entry))
-    {
-      return $"'{rule.Text}' names unregistered key '{rule.Key}'.";
-    }
-
-    EcsServerPhase actual = entry.Registration.Phase;
-    return actual == rule.Phase
-        ? null
-        : $"'{rule.Text}' requires phase {rule.Phase} but the registration is in {actual}.";
-  }
-
-  private static string? ValidateDependency(
-      in EcsCoordinationRule rule,
-      IReadOnlyDictionary<string, ScheduledRegistration> byKey)
-  {
-    if (!byKey.TryGetValue(rule.Key, out ScheduledRegistration? entry))
-    {
-      return $"'{rule.Text}' names unregistered key '{rule.Key}'.";
-    }
-
-    EcsServerSystemRegistration registration = entry.Registration;
-    bool declaresEdge = registration.After.Count != 0 || registration.Before.Count != 0;
-    return declaresEdge
-        ? null
-        : $"'{rule.Text}' requires '{rule.Key}' to declare at least one before/after edge, " +
-          "but its order currently comes from registration index alone.";
+        : $"key '{rule.Key}' is required to run before '{rule.OtherKey!.Value}'.";
   }
 
   private static string? ValidateReason(
       in EcsCoordinationRule rule,
-      IReadOnlyDictionary<string, ScheduledRegistration> byKey)
+      IReadOnlyDictionary<ComponentSystemType, EcsServerSystemRegistration> byKey)
   {
-    if (!byKey.TryGetValue(rule.Key, out ScheduledRegistration? entry))
+    if (!byKey.TryGetValue(rule.Key, out EcsServerSystemRegistration? entry))
     {
-      return $"'{rule.Text}' names unregistered key '{rule.Key}'.";
+      return $"rule requires a reason for unregistered key '{rule.Key}'.";
     }
 
-    string? reason = entry.Registration.Reason;
+    string? reason = entry.Reason;
     return string.IsNullOrWhiteSpace(reason)
-        ? $"'{rule.Text}' requires '{rule.Key}' to state a non-empty registration reason."
+        ? $"key '{rule.Key}' must state a non-empty registration reason."
         : null;
   }
 
-  private static IReadOnlyList<ScheduledRegistration> BuildSchedule(
+  /// <summary>
+  /// Arranges registrations in the order they were declared, with no graph involved.
+  /// </summary>
+  /// <remarks>
+  /// This is the path for callers that build a server without an execution graph. It preserves the
+  /// declaration order and nothing else: there is no dependency resolution here, because an order
+  /// that is not written into a graph does not exist.
+  /// </remarks>
+  private static IReadOnlyList<ScheduledRegistration> ValidateRegistrations(
       IReadOnlyList<EcsServerSystemRegistration> registrations)
   {
     List<ScheduledRegistration> entries = [];
-    Dictionary<string, ScheduledRegistration> byKey = new(StringComparer.Ordinal);
+    Dictionary<ComponentSystemType, ScheduledRegistration> byKey = [];
     for (int index = 0; index < registrations.Count; index++)
     {
       EcsServerSystemRegistration registration = registrations[index];
-      string effectiveKey = registration.Key ?? $"legacy.{registration.Phase}.{index}";
-      ScheduledRegistration entry = new(index, effectiveKey, registration);
-      if (!byKey.TryAdd(effectiveKey, entry))
+      ScheduledRegistration entry = new(index, registration.Key, registration);
+      if (!byKey.TryAdd(entry.Key, entry))
       {
-        ScheduledRegistration existing = byKey[effectiveKey];
+        ScheduledRegistration existing = byKey[entry.Key];
         throw new EcsServerSchedulingException(
             EcsServerSchedulingFailureKind.DuplicateKey,
-            $"Duplicate ECS registration key '{effectiveKey}' at registration indexes " +
-            $"{existing.RegistrationIndex} and {index} " +
-            $"(phase '{registration.Phase}').");
+            $"Duplicate ECS registration key '{registration.Key}' at registration indexes " +
+            $"{existing.RegistrationIndex} and {index}.");
       }
 
       entries.Add(entry);
     }
 
-    List<int>[] outgoing = new List<int>[entries.Count];
-    HashSet<int>[] outgoingSet = new HashSet<int>[entries.Count];
-    List<DependencyEdge> dependencyEdges = [];
-    for (int index = 0; index < entries.Count; index++)
-    {
-      outgoing[index] = [];
-      outgoingSet[index] = [];
-    }
-
-    foreach (ScheduledRegistration current in entries)
-    {
-      AddDependencies(
-          current,
-          current.Registration.After,
-          dependencyName: "After",
-          dependencyEdges,
-          byKey,
-          outgoing,
-          outgoingSet);
-      AddDependencies(
-          current,
-          current.Registration.Before,
-          dependencyName: "Before",
-          dependencyEdges,
-          byKey,
-          outgoing,
-          outgoingSet);
-    }
-
-    int[] indegree = new int[entries.Count];
-    foreach (List<int> targets in outgoing)
-    {
-      foreach (int target in targets)
-      {
-        indegree[target]++;
-      }
-    }
-
-    List<ScheduledRegistration> sorted = [];
-    foreach (EcsServerPhase phase in Enum.GetValues<EcsServerPhase>())
-    {
-      PriorityQueue<int, int> ready = new();
-      foreach (ScheduledRegistration entry in entries)
-      {
-        if (entry.Registration.Phase == phase && indegree[entry.RegistrationIndex] == 0)
-        {
-          ready.Enqueue(entry.RegistrationIndex, entry.RegistrationIndex);
-        }
-      }
-
-      int phaseCount = entries.Count(entry => entry.Registration.Phase == phase);
-      int phaseSortedCount = 0;
-      while (ready.TryDequeue(out int registrationIndex, out _))
-      {
-        ScheduledRegistration entry = entries[registrationIndex];
-        sorted.Add(entry);
-        phaseSortedCount++;
-        foreach (int target in outgoing[registrationIndex])
-        {
-          if (entries[target].Registration.Phase != phase)
-          {
-            continue;
-          }
-
-          indegree[target]--;
-          if (indegree[target] == 0)
-          {
-            ready.Enqueue(target, target);
-          }
-        }
-      }
-
-      if (phaseSortedCount != phaseCount)
-      {
-        throw CreateCycleException(phase, entries, outgoing, dependencyEdges, indegree);
-      }
-    }
-
-    return sorted.AsReadOnly();
-  }
-
-  private static void AddDependencies(
-      ScheduledRegistration current,
-      IReadOnlyList<string> dependencyKeys,
-      string dependencyName,
-      List<DependencyEdge> dependencyEdges,
-      IReadOnlyDictionary<string, ScheduledRegistration> byKey,
-      IReadOnlyList<List<int>> outgoing,
-      IReadOnlyList<HashSet<int>> outgoingSet)
-  {
-    foreach (string dependencyKey in dependencyKeys)
-    {
-      if (!byKey.TryGetValue(dependencyKey, out ScheduledRegistration? dependency))
-      {
-        throw new EcsServerSchedulingException(
-            EcsServerSchedulingFailureKind.MissingDependency,
-            $"Missing ECS {dependencyName} dependency '{dependencyKey}' declared by " +
-            $"'{current.EffectiveKey}' in phase '{current.Registration.Phase}'." +
-            FormatReason(current.Registration));
-      }
-
-      if (dependency.Registration.Key is null)
-      {
-        throw new EcsServerSchedulingException(
-            EcsServerSchedulingFailureKind.MissingDependency,
-            $"ECS {dependencyName} dependency '{dependencyKey}' declared by " +
-            $"'{current.EffectiveKey}' targets a legacy registration. Dependencies must target " +
-            $"explicit keys." + FormatReason(current.Registration));
-      }
-
-      int source = dependencyName == "After"
-          ? dependency.RegistrationIndex
-          : current.RegistrationIndex;
-      int target = dependencyName == "After"
-          ? current.RegistrationIndex
-          : dependency.RegistrationIndex;
-      if (dependency.Registration.Phase != current.Registration.Phase)
-      {
-        throw new EcsServerSchedulingException(
-            EcsServerSchedulingFailureKind.CrossPhaseDependency,
-            $"Cross-phase ECS {dependencyName} dependency from '{current.EffectiveKey}' " +
-            $"(phase '{current.Registration.Phase}') to '{dependency.EffectiveKey}' " +
-            $"(phase '{dependency.Registration.Phase}') is invalid. Phase order is a fixed " +
-            $"contract; use the phase boundary instead." + FormatReason(current.Registration));
-      }
-
-      string edgeReason =
-          $"{current.EffectiveKey} declares {dependencyName} '{dependency.EffectiveKey}'" +
-          FormatReason(current.Registration);
-      if (outgoingSet[source].Add(target))
-      {
-        outgoing[source].Add(target);
-        dependencyEdges.Add(new DependencyEdge(source, target, edgeReason));
-      }
-    }
-  }
-
-  private static EcsServerSchedulingException CreateCycleException(
-      EcsServerPhase phase,
-      IReadOnlyList<ScheduledRegistration> entries,
-      IReadOnlyList<List<int>> outgoing,
-      IReadOnlyList<DependencyEdge> dependencyEdges,
-      IReadOnlyList<int> indegree)
-  {
-    HashSet<int> remaining = [];
-    foreach (ScheduledRegistration entry in entries)
-    {
-      if (entry.Registration.Phase == phase && indegree[entry.RegistrationIndex] > 0)
-      {
-        remaining.Add(entry.RegistrationIndex);
-      }
-    }
-
-    List<int> cycle = [];
-    Dictionary<int, int> colors = [];
-    List<int> path = [];
-    foreach (int start in remaining.OrderBy(static index => index))
-    {
-      if (FindCycle(start))
-      {
-        break;
-      }
-    }
-
-    string cycleText = cycle.Count == 0
-        ? string.Join(", ", remaining.OrderBy(index => index).Select(index => entries[index].EffectiveKey))
-        : string.Join(" -> ", cycle.Select(index => entries[index].EffectiveKey));
-    string edgeText = string.Join(
-        "; ",
-        dependencyEdges
-            .Where(edge => remaining.Contains(edge.Source) && remaining.Contains(edge.Target))
-            .Select(edge => edge.Reason));
-    return new EcsServerSchedulingException(
-        EcsServerSchedulingFailureKind.Cycle,
-        $"Cycle detected in ECS phase '{phase}': {cycleText}. " +
-        $"Remaining nodes: {string.Join(", ", remaining.OrderBy(index => index).Select(index => entries[index].EffectiveKey))}. " +
-        $"Edges: {edgeText}");
-
-    bool FindCycle(int node)
-    {
-      colors[node] = 1;
-      path.Add(node);
-      foreach (int target in outgoing[node])
-      {
-        if (!remaining.Contains(target))
-        {
-          continue;
-        }
-
-        if (!colors.TryGetValue(target, out int color))
-        {
-          if (FindCycle(target))
-          {
-            return true;
-          }
-        }
-        else if (color == 1)
-        {
-          int cycleStart = path.IndexOf(target);
-          cycle = path.Skip(cycleStart).Append(target).ToList();
-          return true;
-        }
-      }
-
-      colors[node] = 2;
-      path.RemoveAt(path.Count - 1);
-      return false;
-    }
-  }
-
-  private static string FormatReason(EcsServerSystemRegistration registration)
-  {
-    return registration.Reason is null ? string.Empty : $" Reason: {registration.Reason}";
+    return entries.AsReadOnly();
   }
 
   private sealed record ScheduledRegistration(
       int RegistrationIndex,
-      string EffectiveKey,
+      ComponentSystemType Key,
       EcsServerSystemRegistration Registration);
-
-  private sealed record DependencyEdge(int Source, int Target, string Reason);
-
-  private sealed class PhaseGroup
-  {
-    public PhaseGroup(
-        EcsServerPhase phase,
-        IReadOnlyList<ScheduledRegistration> registrations,
-        List<TimedSystem> timedSystems)
-    {
-      Phase = phase;
-      List<ISystem<EcsServerTickContext>> systems = new(registrations.Count);
-      foreach (ScheduledRegistration registration in registrations)
-      {
-        TimedSystem timedSystem = new(
-            registration.Registration.System,
-            registration.EffectiveKey);
-        timedSystems.Add(timedSystem);
-        systems.Add(timedSystem);
-      }
-
-      Systems = new Group<EcsServerTickContext>($"NSSLC {phase}", [.. systems]);
-    }
-
-    public EcsServerPhase Phase { get; }
-
-    public Group<EcsServerTickContext> Systems { get; }
-  }
 
   /// <summary>
   /// 透明包装一个系统并记录其 <c>Update</c> 耗时。只做计时，不改变调用顺序、不吞异常、
@@ -754,13 +543,13 @@ public sealed class EcsServer : IDisposable
     private long _maxTicks;
     private long _calls;
 
-    public TimedSystem(ISystem<EcsServerTickContext> inner, string key)
+    public TimedSystem(ISystem<EcsServerTickContext> inner, ComponentSystemType key)
     {
       _inner = inner;
       Key = key;
     }
 
-    public string Key { get; }
+    public ComponentSystemType Key { get; }
 
     public double TotalMilliseconds => _totalTicks * 1000d / Stopwatch.Frequency;
     public double MaxMilliseconds => _maxTicks * 1000d / Stopwatch.Frequency;
