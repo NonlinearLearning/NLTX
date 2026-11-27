@@ -46,7 +46,6 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
   private readonly GameCommunicationOptions _options;
   private ItemRequestQueueComponent? _itemRequests;
   private PlayerInputRequestQueueComponent? _playerInputs;
-  private MovementIntentRequestQueueComponent? _movementIntents;
   private ChatMessageRequestQueueComponent? _chatRequests;
 
   public GameCommunicationAdapter(
@@ -80,14 +79,6 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
   /// </summary>
   private PlayerInputRequestQueueComponent PlayerInputs =>
       _playerInputs ??= PlayerInputRequestQueue.Require(_world);
-
-  /// <summary>
-  /// Movement intent request queue, resolved on first use. Packet handling runs inside a
-  /// <see cref="World.Query"/> callback, so the queue must already exist — resolving it here keeps
-  /// that resolution out of the session query.
-  /// </summary>
-  private MovementIntentRequestQueueComponent MovementIntents =>
-      _movementIntents ??= MovementIntentRequestQueue.Require(_world);
 
   /// <summary>
   /// Chat request queue, resolved on first use. Packet handling runs inside a
@@ -207,7 +198,8 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
       PlayerInputs.Enqueue(new PlayerInputRequest(
           PlayerInputRequestKind.SetPosition,
           Player: playerHandle,
-          Position: position));
+          Position: position,
+          Movement: intent));
     }
 
     if (_world.Has<InventoryComponent>(player))
@@ -224,8 +216,6 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
       return Array.Empty<OutboundPacketIntent>();
     }
 
-    // MovementIntent 归 Movement 域所有：这里只提交意图。
-    MovementIntents.Enqueue(new MovementIntentRequest(playerHandle, intent));
     return Array.Empty<OutboundPacketIntent>();
   }
 

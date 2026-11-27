@@ -1,5 +1,6 @@
 using Arch.System;
 using Terraria.Scheduling;
+using Terraria.Scheduling.Dag;
 using Terraria.Share.Entities;
 using ArchWorld = Arch.Core.World;
 
@@ -112,7 +113,7 @@ using (ArchWorld world = ArchWorld.Create())
               ComponentSystemType.SpatialSimulation,
               new NoopSystem(world)),
           new EcsServerSystemRegistration(
-              ComponentSystemType.MovementIntentApply,
+              ComponentSystemType.MovementIntentOwner,
               new NoopSystem(world)),
           new EcsServerSystemRegistration(
               ComponentSystemType.CombatAttackRequest,
@@ -124,13 +125,13 @@ using (ArchWorld world = ArchWorld.Create())
       Plan(
           3,
           [ComponentSystemType.CommunicationSessionTick],
-          [ComponentSystemType.MovementIntentApply, ComponentSystemType.SpatialSimulation],
+          [ComponentSystemType.MovementIntentOwner, ComponentSystemType.SpatialSimulation],
           [ComponentSystemType.CombatAttackRequest]));
 
   string order = string.Join(">", server.OrderedRegistrationKeys);
   Check(
       "segment-order-wins-over-declaration-order",
-      order == "CommunicationSessionTick>MovementIntentApply>SpatialSimulation>CombatAttackRequest",
+      order == "CommunicationSessionTick>MovementIntentOwner>SpatialSimulation>CombatAttackRequest",
       $"order={order}");
 }
 
@@ -144,15 +145,15 @@ using (ArchWorld world = ArchWorld.Create())
               ComponentSystemType.SpatialSimulation,
               new NoopSystem(world)),
           new EcsServerSystemRegistration(
-              ComponentSystemType.MovementIntentApply,
+              ComponentSystemType.MovementIntentOwner,
               new NoopSystem(world))
       ],
       Plan(
           1,
-          [ComponentSystemType.SpatialSimulation, ComponentSystemType.MovementIntentApply]));
+          [ComponentSystemType.SpatialSimulation, ComponentSystemType.MovementIntentOwner]));
   Check(
       "declaration-order-inside-one-segment",
-      string.Join(">", server.OrderedRegistrationKeys) == "SpatialSimulation>MovementIntentApply",
+      string.Join(">", server.OrderedRegistrationKeys) == "SpatialSimulation>MovementIntentOwner",
       $"order={string.Join(">", server.OrderedRegistrationKeys)}");
 }
 
@@ -163,13 +164,13 @@ using (ArchWorld world = ArchWorld.Create())
       world,
       [
           new EcsServerSystemRegistration(
-              ComponentSystemType.MovementIntentApply,
+              ComponentSystemType.MovementIntentOwner,
               new NoopSystem(world)),
           new EcsServerSystemRegistration(
               ComponentSystemType.SpatialSimulation,
               new NoopSystem(world))
       ],
-      Plan(1, [ComponentSystemType.MovementIntentApply]));
+      Plan(1, [ComponentSystemType.MovementIntentOwner]));
   Check(
       "plan-missing-registration-is-rejected",
       incomplete == EcsServerSchedulingFailureKind.MissingDependency,
@@ -183,12 +184,12 @@ using (ArchWorld world = ArchWorld.Create())
       world,
       [
           new EcsServerSystemRegistration(
-              ComponentSystemType.MovementIntentApply,
+              ComponentSystemType.MovementIntentOwner,
               new NoopSystem(world))
       ],
       Plan(
           1,
-          [ComponentSystemType.MovementIntentApply, ComponentSystemType.SpatialSimulation]));
+          [ComponentSystemType.MovementIntentOwner, ComponentSystemType.SpatialSimulation]));
   Check(
       "plan-unknown-key-is-rejected",
       unknown == EcsServerSchedulingFailureKind.MissingDependency,
@@ -398,10 +399,10 @@ using (ArchWorld world = ArchWorld.Create())
 
 using (ArchWorld world = ArchWorld.Create())
 {
-  // 规则要求先跑 MovementIntentApply，而计划把它排在后面：规则必须把这种调度判为违规。
+  // 规则要求先跑 MovementIntentOwner，而计划把它排在后面：规则必须把这种调度判为违规。
   EcsCoordinationRuleSet rules = EcsCoordinationRuleSet.FromRules(
       EcsCoordinationRule.Before(
-          ComponentSystemType.MovementIntentApply,
+          ComponentSystemType.MovementIntentOwner,
           ComponentSystemType.SpatialSimulation));
   EcsServerSchedulingFailureKind? violated = CaptureExceptionWithRules(
       world,
@@ -410,7 +411,7 @@ using (ArchWorld world = ArchWorld.Create())
               ComponentSystemType.SpatialSimulation,
               new NoopSystem(world)),
           new EcsServerSystemRegistration(
-              ComponentSystemType.MovementIntentApply,
+              ComponentSystemType.MovementIntentOwner,
               new NoopSystem(world))
       ],
       rules);

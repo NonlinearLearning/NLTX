@@ -14,13 +14,14 @@ using Terraria.Share.Movement;
 using Terraria.Share.Physics;
 using Terraria.Share.Relationships;
 using Terraria.Share.Player;
+using Terraria.Unshared.Npc;
 using Terraria.Unshared.Player;
 using Terraria.Unshared.Projectiles;
 
 namespace Terraria.Server;
 
 /// <summary>
-/// The declared execution order of the production server registrations: 48 keys in four segments.
+/// The declared execution order of the production server registrations: 50 keys in four segments.
 /// </summary>
 /// <remarks>
 /// This table is a tripwire, not a second scheduler. <see cref="Validate"/> proves on every startup
@@ -28,7 +29,7 @@ namespace Terraria.Server;
 /// registration fails loudly here instead of silently changing the tick.
 /// <para>
 /// Why a table exists at all: the execution order is produced by the composition root, and no test
-/// project can build the real 48 systems (they need a loaded world, a listening socket and content
+/// project can build the real 50 systems (they need a loaded world, a listening socket and content
 /// catalogs). The table lets a verification project assert the sequence offline, while the server
 /// keeps the table and the code from drifting apart.
 /// </para>
@@ -52,12 +53,12 @@ public static class EcsServerRegistrationOrder
           ComponentSystemType.CommunicationSessionTick,
           ComponentSystemType.CombatProjectileSpawn,
           ComponentSystemType.CombatProjectileTargetAcquisition,
-          ComponentSystemType.CombatProjectileAiAdapter,
+          ComponentSystemType.CombatProjectileAiMovement,
           ComponentSystemType.ProjectileItemUseSpawn,
           ComponentSystemType.CombatProjectileEmissionDrain,
       ]);
 
-  /// <summary>The 23 simulation systems.</summary>
+  /// <summary>The 24 simulation systems.</summary>
   public static readonly IReadOnlyList<ComponentSystemType> Simulation =
       Array.AsReadOnly(
       [
@@ -75,6 +76,7 @@ public static class EcsServerRegistrationOrder
           ComponentSystemType.PlayerItemUse,
           ComponentSystemType.ChatDomain,
           ComponentSystemType.NpcAiIntent,
+          ComponentSystemType.NpcMovementIntent,
           ComponentSystemType.GravityTick,
           ComponentSystemType.AttributeTick,
           ComponentSystemType.BuffApply,
@@ -82,7 +84,7 @@ public static class EcsServerRegistrationOrder
           ComponentSystemType.StatusEffectBehavior,
           ComponentSystemType.StatusEffectPeriodic,
           ComponentSystemType.CooldownTick,
-          ComponentSystemType.MovementIntentApply,
+          ComponentSystemType.MovementIntentOwner,
           ComponentSystemType.SpatialSimulation,
       ]);
 
@@ -149,7 +151,7 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.CombatProjectileTargetAcquisition] = (
               [],
               [typeof(ProjectileTargetComponent)]),
-          [ComponentSystemType.CombatProjectileAiAdapter] = (
+          [ComponentSystemType.CombatProjectileAiMovement] = (
               [typeof(ProjectileTargetComponent)],
               []),
           [ComponentSystemType.ProjectileItemUseSpawn] = (
@@ -162,7 +164,7 @@ public static class EcsServerRegistrationOrder
           // ---- Simulation ----
           [ComponentSystemType.PlayerInputApply] = (
               [typeof(PlayerInputRequestQueueComponent)],
-              [typeof(MovementIntentRequestQueueComponent)]),
+              []),
           [ComponentSystemType.LifeAttributeSynchronization] = (
               [typeof(AttributeSetComponent)],
               [typeof(LifeComponent)]),
@@ -202,7 +204,10 @@ public static class EcsServerRegistrationOrder
               [typeof(ChatBroadcastQueueComponent)]),
           [ComponentSystemType.NpcAiIntent] = (
               [],
-              [typeof(MovementIntentRequestQueueComponent)]),
+              [typeof(NpcBehaviorStateComponent)]),
+          [ComponentSystemType.NpcMovementIntent] = (
+              [typeof(NpcBehaviorStateComponent)],
+              []),
           [ComponentSystemType.GravityTick] = (
               [],
               [typeof(GravityStateComponent)]),
@@ -224,8 +229,8 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.CooldownTick] = (
               [typeof(CooldownComponent)],
               [typeof(CooldownComponent)]),
-          [ComponentSystemType.MovementIntentApply] = (
-              [typeof(MovementIntentRequestQueueComponent)],
+          [ComponentSystemType.MovementIntentOwner] = (
+              [],
               [typeof(MovementIntent)]),
           [ComponentSystemType.SpatialSimulation] = (
               [typeof(MovementIntent), typeof(GravityStateComponent)],
@@ -304,7 +309,7 @@ public static class EcsServerRegistrationOrder
   public static IReadOnlyList<ComponentSystemType> Declared { get; } = Flatten();
 
   /// <summary>Gets the expected number of production registrations.</summary>
-  public const int Count = 48;
+  public const int Count = 49;
 
   /// <summary>
   /// Proves that the server's effective schedule is exactly <see cref="Declared"/>.

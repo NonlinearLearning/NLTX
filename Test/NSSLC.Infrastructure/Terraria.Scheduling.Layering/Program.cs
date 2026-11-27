@@ -1,4 +1,5 @@
 using Terraria.Scheduling;
+using Terraria.Scheduling.Dag;
 using Terraria.Share.Entities;
 
 // 分层调度（层级分组 + 屏障前置断言）的可执行探针。

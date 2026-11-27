@@ -255,8 +255,8 @@ P0 ──→ P1 ──→ P2 ──→ P3 ──→ P4 ──→ P5 ──┬─
 
 | ID | 动作 | 落点 |
 | --- | --- | --- |
-| P1-1 | 新增 `EcsSegmentPlan<TKey>`：`BeforeBarrier` / `AfterBarrier` / `SegmentCount` / `BarrierAfterSegmentIndex`，**无 `Order` 字段**（下标即次序） | `src/NSSLC.Infrastructure/Scheduling/EcsSegmentPlan.cs` |
-| P1-2 | 新增 `EcsBarrierExecutor<TKey, TContext>`：`Update(in context)` 跑前段 → 调一次 `BarrierCallback` → 跑后段；内层用 `EcsDagExecutor`，零改动 | `src/NSSLC.Infrastructure/Scheduling/EcsBarrierExecutor.cs` |
+| P1-1 | 新增 `EcsSegmentPlan<TKey>`：`BeforeBarrier` / `AfterBarrier` / `SegmentCount` / `BarrierAfterSegmentIndex`，**无 `Order` 字段**（下标即次序） | `src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentPlan.cs` |
+| P1-2 | 新增 `EcsBarrierExecutor<TKey, TContext>`：`Update(in context)` 跑前段 → 调一次 `BarrierCallback` → 跑后段；内层用 `EcsDagExecutor`，零改动 | `src/NSSLC.Infrastructure/Scheduling/Dag/EcsBarrierExecutor.cs` |
 | P1-3 | `PhaseGroup` 换名 `SegmentRunner`，字段 `EcsServerPhase Phase` → `int Order`；`EcsServer.Update` 改为遍历段 | `src/NSSLC/Share/Entity/System/EcsServer.cs:579-606, 285-304` |
 | P1-4 | 组合根把四阶段直译为四段：`BeforeBarrier = [[Prep],[Sim],[Commit]]`、`AfterBarrier = [[Proj]]`；`BarrierAfterSegmentIndex = 3` | `src/NSSLC.Server/Program.cs`（新增私有静态方法） |
 | P1-5 | `EcsServer.Create` 新增`(world, registrations, plan, ownsWorld)` 重载；旧 3 参重载标记 `[Obsolete]` 但保留（P3 删） | `EcsServer.cs:114-138` |
@@ -344,7 +344,7 @@ P0 ──→ P1 ──→ P2 ──→ P3 ──→ P4 ──→ P5 ──┬─
 
 | ID | 动作 | 落点 |
 | --- | --- | --- |
-| P4-1 | 新增 `EcsSegmentCompiler`：输入 `DagLayerPlan<TKey>` + 结构写者集合，输出 `EcsSegmentPlan<TKey>`；**纯函数**，无状态 | `src/NSSLC.Infrastructure/Scheduling/EcsSegmentCompiler.cs` |
+| P4-1 | 新增 `EcsSegmentCompiler`：输入 `DagLayerPlan<TKey>` + 结构写者集合，输出 `EcsSegmentPlan<TKey>`；**纯函数**，无状态 | `src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentCompiler.cs` |
 | P4-2 | 编译规则：`k = max(level(写者))`；`level <= k` 的波次按序成为 `BeforeBarrier` 段，其余成为 `AfterBarrier`；同波次内部保持声明序（D-4） | 同上 |
 | P4-3 | 空写者集合时 `k = -1`：全部段进 `AfterBarrier`，`BarrierAfterSegmentIndex = 0`（屏障在 tick 最前） | 同上 |
 | P4-4 | 输出**位移对照报告**：48 行「键 / 旧段下标 / 旧段内下标 / 新层 / 新层内下标 / 位移」 | `EcsSegmentCompiler.Report()` 或独立 `EcsSegmentReport` |

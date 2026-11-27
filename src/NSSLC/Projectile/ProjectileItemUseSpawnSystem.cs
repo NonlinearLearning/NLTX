@@ -22,11 +22,11 @@ namespace Terraria.Unshared.Projectiles;
 /// <see cref="ItemUseCatalog" />，不读玩家状态、不碰库存，也不写对方域的组件。
 /// <para>
 /// 本系统只<b>入队发射意图</b>，不产出生成请求：解析内容定义、推导阵营、构造生成请求
-/// 都归 <see cref="EmissionDrainSystem" />。物品使用只需要知道"用这个内容、从这个位置发"，
+/// 都归 <see cref="EmissionDrainSystem{TResult}" />。物品使用只需要知道"用这个内容、从这个位置发"，
 /// 这正是 <see cref="EmissionRequest" /> 的三字段。
 /// </para>
 /// <para>
-/// 队列按 tick 号排空，因此本系统必须与 <see cref="EmissionDrainSystem" /> 处于<b>同一相位</b>
+/// 队列按 tick 号排空，因此本系统必须与 <see cref="EmissionDrainSystem{TResult}" /> 处于<b>同一相位</b>
 /// （Preparation）并排在它之前；排空方再把请求交给生成接缝。宿主的接线见
 /// <c>NSSLC.Server/Registration/CombatSystemRegistration.cs</c> 与 <c>Program.cs</c>。
 /// </para>

@@ -28,6 +28,7 @@ using Terraria.Unshared.Player;
 using Terraria.Unshared.Projectiles;
 using Terraria.Server;
 using Terraria.Scheduling;
+using Terraria.Scheduling.Dag;
 using Terraria.Share.Relationships;
 using Terraria.Unshared.World;
 using MovementVelocityComponent = Terraria.Share.Movement.VelocityComponent;
@@ -195,8 +196,7 @@ internal static class Program
     _ = ecsWorld.Create(new LifeRestoreRequestQueueComponent());
     // 玩家输入请求队列：Communication 只翻译意图，Player 域执行坐标与物品栏写入。
     _ = ecsWorld.Create(new PlayerInputRequestQueueComponent());
-    // 移动意图请求队列：输入适配器与 NPC AI 都只提交意图，由 Movement 域统一写入。
-    _ = ecsWorld.Create(new MovementIntentRequestQueueComponent());
+    // MovementIntent 由 Scheduling 运行时访问帧直接绑定到 Movement owner；不再创建世界级请求队列。
     // 接触事实队列挂在专用世界级实体上，宿主不再持有队列对象。
     _ = ecsWorld.Create(new PhysicsContactQueueComponent());
     // 瓦片接触事实同样挂专用实体：空间协调系统发现它才写，反弹/贴壁策略在 P4 消费。
@@ -230,13 +230,12 @@ internal static class Program
         new(ecsWorld, entities);
     CooldownTickSystem cooldownTick = new(ecsWorld);
     GravityTickSystem gravityTick = new(ecsWorld);
-    NpcAiIntentAdapter npcAiAdapter = new(
+    NpcBehaviorStateSystem npcBehaviorState = new(
         ecsWorld,
         npcAi.Entities,
         npcAiSnapshots,
-        entities,
-        attackDefinitions,
         npcAi.Catalog);
+    NpcMovementIntentSystem npcMovementIntent = new(ecsWorld, entities);
     ProjectileTileResolutionSystem projectileTiles = new(
         ecsWorld,
         projectileHits,
@@ -305,7 +304,8 @@ internal static class Program
         worldInteractions,
         worldItems,
         inventories,
-        npcAiAdapter,
+        npcBehaviorState,
+        npcMovementIntent,
         spatialSimulation,
         entitySpawnSystem,
         loadedWorld.TileEntities,
@@ -352,7 +352,27 @@ internal static class Program
     EcsServerRegistrationOrder.ValidateDataFlow(registrations);
     (EcsSegmentPlan<ComponentSystemType> segments, SchedulingMode schedulingMode) =
         BuildDefaultSegments(registrations);
-    using EcsServer server = EcsServer.Create(ecsWorld, registrations, segments);
+    ComponentCatalog schedulingCatalog = SchedulingRuntimeCatalog.CreateComponentCatalog();
+    DynamicPlan schedulingPlan = SchedulingRuntimeCatalog.CreateProductionPlan(
+        schedulingCatalog,
+        registrations);
+    ServerLog.Info(
+        "ecs.scheduling.runtime_plan",
+        $"planVersion={schedulingPlan.PlanVersion} graphHash={schedulingPlan.GraphHash} "
+        + $"activeGroups={string.Join(',', schedulingPlan.SelectedGroups)} "
+        + $"dependencyClosure={string.Join(',', schedulingPlan.DependencyClosure)} "
+        + $"barrierPosition={segments.BarrierAfterSegmentIndex} "
+        + $"components={schedulingPlan.Components.Count} nodes={schedulingPlan.Nodes.Count} "
+        + $"edges={schedulingPlan.Edges.Count}");
+    using EcsServer server = EcsServer.Create(
+        ecsWorld,
+        registrations,
+        segments,
+        ownsWorld: false,
+        runtimeCatalog: schedulingCatalog,
+        runtimeGraphHash: schedulingPlan.GraphHash,
+        runtimePlanVersion: schedulingPlan.PlanVersion,
+        runtimePlan: schedulingPlan);
     if (schedulingMode == SchedulingMode.Segmented)
     {
       EcsServerRegistrationOrder.Validate(server.OrderedRegistrations);
@@ -794,7 +814,8 @@ internal static class Program
       WorldInteractionSystem worldInteractions,
       ItemStore worldItems,
       InventorySystem inventories,
-      NpcAiIntentAdapter npcAiAdapter,
+      NpcBehaviorStateSystem npcBehaviorState,
+      NpcMovementIntentSystem npcMovementIntent,
       SpatialSimulationCoordinatorSystem spatialSimulation,
       EntitySpawnSystem entitySpawnSystem,
       WorldTileEntityStore tileEntities,
@@ -821,7 +842,8 @@ internal static class Program
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.PlayerInputApply,
         new PlayerInputRequestSystem(world, entities, inventories),
-        reason: "Preparation communication facts must be available before player input is applied."));
+        reason: "Preparation communication facts must be available before player input is applied.",
+        runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.LifeAttributeSynchronization,
         lifeAttributeSynchronization,
@@ -870,13 +892,13 @@ internal static class Program
         projectileTiles,
         attackDefinitions,
         attributeDependencyKeys: null));
-    // 投射物 AI 的接入点只有一个：行为目录 + 快照提供者 + 适配器。
-    // 目标获取排在适配器之前，使"本 tick 锁定的目标"与"本 tick 算出的速度"来自同一帧。
+    // 投射物 AI 的计算入口只向 Movement 域提交速度请求；没有额外的 Projectile AI 状态组件。
+    // 目标获取排在 AI 之前，使"本 tick 锁定的目标"与"本 tick 算出的速度"来自同一帧。
     // 没有默认的 Stop 意图要覆盖了：那条兜底路径已随 D5 删除，适配器是唯一的速度意图生产者。
     // 目录是纯函数产物（同一份内容每次构造结果一致），宿主侧与生成侧各持一份即可。
     ProjectileBehaviorCatalog projectileBehaviors = CreateProjectileBehaviorProfiles();
     ProjectileAiSnapshotProvider projectileSnapshots = new(world, entities);
-    AiEntitySystem<ArchEntity, ProjectileAiIntent> projectileAi = new(
+    AiEntitySystem<ArchEntity, ProjectileMovementIntent> projectileAi = new(
         ProjectileAiRegistration.CreateSystem(
             projectileBehaviors,
             projectileBehaviors.Get(
@@ -886,9 +908,10 @@ internal static class Program
         ComponentSystemType.CombatProjectileTargetAcquisition,
         new ProjectileTargetAcquisitionSystem(world, entities)));
     registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.CombatProjectileAiAdapter,
-        new ProjectileAiAdapter(world, projectileAi, projectileSnapshots, projectileBehaviors, entities),
-        reason: "Projectile AI computes this tick's velocity from the target locked earlier in the tick."));
+        ComponentSystemType.CombatProjectileAiMovement,
+        new ProjectileAiMovementSystem(world, projectileAi, projectileSnapshots, projectileBehaviors, entities),
+        reason: "Projectile AI submits this tick's velocity through the Movement owner.",
+        runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.WorldTick,
         worldTick));
@@ -941,7 +964,10 @@ internal static class Program
         reason: "Item use facts must become emission intents before the emission seam drains.", structurallyWrites: true));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.CombatProjectileEmissionDrain,
-        new EmissionDrainSystem(world, projectileDefinitions, entities, entities),
+        new EmissionDrainSystem<EmissionDrainResult>(
+            world,
+            new ProjectileEmissionDrainProcessor(
+                world, projectileDefinitions, entities, entities)),
         reason: "Emission intents are resolved into spawn requests before the spawn seam drains."));
     // 聊天：能力组件决定谁能说话，系统的广播事实交给 Projection 阶段的聊天投影。
     registrations.Add(new EcsServerSystemRegistration(
@@ -949,8 +975,13 @@ internal static class Program
         new ChatSystem(world, entities, sessionPlayers, chatCommands, chatStore)));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.NpcAiIntent,
-        npcAiAdapter,
-        reason: "NPC AI reads applied input and commits movement intents before they are applied."));
+        npcBehaviorState,
+        reason: "NPC AI commits only behavior state before the movement owner reads it."));
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.NpcMovementIntent,
+        npcMovementIntent,
+        reason: "NPC movement derives a Movement value through the Movement owner.",
+        runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
     // 重力投影必须先于空间求解刷新，SpatialSimulationCoordinatorSystem 直接读取 GravityStateComponent。
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.GravityTick,
@@ -981,13 +1012,15 @@ internal static class Program
         cooldownTick));
     // 必须紧邻空间求解之前：本帧由 AI 与输入适配器提交的意图要在求解读取前落地。
     registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.MovementIntentApply,
-        new MovementIntentRequestSystem(world, entities),
-        reason: "Player and NPC intent producers must finish before movement intent is applied."));
+        ComponentSystemType.MovementIntentOwner,
+        new MovementIntentOwnerSystem(world),
+        reason: "MovementAccess is the single logical owner before spatial simulation.",
+        runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.SpatialSimulation,
         spatialSimulation,
-        reason: "Spatial simulation reads the refreshed gravity state and applied movement intents."));
+        reason: "Spatial simulation reads the refreshed gravity state and applied movement intents.",
+        runtimeReads: [MovementRuntimeAccess.MovementIntentId]));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.WorldInteractionCommit,
         worldInteractions,

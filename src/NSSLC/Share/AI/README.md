@@ -138,7 +138,7 @@ world.Query(in query, (Entity entity,
 Preparation
   Arch 查询 → 快照 → AiBinding.Calculate → MovementIntent / CombatIntent
 Simulation
-  MovementIntentResolver → SpatialSimulationCoordinatorSystem
+  MovementAccess arbitration → SpatialSimulationCoordinatorSystem
 Commit
   Combat admission/mitigation/commit → LifeComponent
 ```
@@ -167,7 +167,7 @@ AI 只能产生请求。`MovementIntent` 可以由 AI 适配器写入或排入�
 
 | 领域 | 行为选择 | 行为运行态 | 结果适配器 |
 | --- | --- | --- | --- |
-| Projectile | `AiBehaviorSelectionComponent` 的 `BehaviorId`/`ProfileId` | `ProjectileBehaviorStateComponent` 及追踪、反弹等能力状态 | Projectile AI 适配器、空间和战斗系统 |
+| Projectile | `AiBehaviorSelectionComponent` 的 `BehaviorId`/`ProfileId` | 追踪、反弹等真实能力状态；不保存 AI 心跳组件 | Projectile AI、空间和战斗系统 |
 | NPC | `AiBehaviorSelectionComponent` 的 `BehaviorId`/`ProfileId` | `NpcBehaviorStateComponent`、目标和战斗状态 | NPC AI 适配器、空间和战斗系统 |
 | Player | 玩家行为声明或已验证控制意图 | Player 行为状态或宿主输入状态 | Player 控制适配器、空间和战斗系统 |
 

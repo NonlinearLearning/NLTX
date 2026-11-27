@@ -18,12 +18,12 @@
 
 | 批次 | 落点 | 变化 |
 | --- | --- | --- |
-| P1 | `src/NSSLC.Infrastructure/Scheduling/EcsSegmentPlan.cs`、`EcsBarrierExecutor.cs` | 新增段计划与段执行器（泛型，不认识领域类型）；`EcsServer` 改为持有它们 |
+| P1 | `src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentPlan.cs`、`EcsBarrierExecutor.cs` | 新增段计划与段执行器（泛型，不认识领域类型）；`EcsServer` 改为持有它们 |
 | P1 | `EcsServer.cs` | `PhaseGroup` → `EcsBarrierExecutor`；`OrderedRegistrationKeys` 报"段优先 + 段内声明序" |
 | P2 | `EcsServer.Update` | 三处 `Playback` 收敛为屏障回调一处；tick 结束仍未播放 → 抛 `InvalidOperationException` |
 | P3 | `EcsServerPhase.cs`（删除）、`EcsServerSystemRegistration`、`EcsCoordinationRule` | 阶段枚举、`Phase` 字段、`RequiresPhase` 规则、`Last*Milliseconds` 四个属性、`orderByPhase` 重载全部删除 |
 | P3 | `Program.cs`、两个 `*SystemRegistration.cs` | 33 处阶段实参删除；组合根用 `BuildDefaultSegments()` 给四段 |
-| P4 | `EcsSegmentCompiler.cs` | 纯函数：波次 + 写者集合 → 段计划；`CompileAndCompare` 产出 48 行位移报告 |
+| P4 | `src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentCompiler.cs` | 纯函数：波次 + 写者集合 → 段计划；`CompileAndCompare` 产出 48 行位移报告 |
 | P5 | `EcsServerRegistrationOrder.DataFlow` | 决策 B（全量推导）：48 份读写声明写进表，注册调用点的内联声明全部删除，表成唯一真源；`ValidateDataFlow` 拒绝残留声明 |
 | P6 | `Program.SelectScheduling` | 环境变量 `NSSLC_ECS_SCHEDULING` 取 segmented 或 compiled；门禁（覆盖率 ≥ 90% 且无序边 = 0）通过后 `compiled` 接管执行序 |
 | P7 | `EcsBarrierContract.cs`、`EcsServerSchedulingException` | A1/A2 构造期断言；`BarrierViolation=6`、`EdgeViolatesSegment=7`（append-only） |

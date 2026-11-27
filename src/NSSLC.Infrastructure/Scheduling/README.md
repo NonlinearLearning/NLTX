@@ -75,8 +75,13 @@ public readonly record struct DagEdge<TKey>(TKey From, TKey To)
 
 ## 5. 与 ECS 的边界
 
-**当前状态与原始设计不一致，以本节为准。** 2026-11-26 按指令把 `EcsDagExecutor` 与
-`ComponentSystemType` 移入本目录后：
+**当前状态与原始设计不一致，以本节为准。** 2026-11-26 按指令把 Scheduling 从组件项目移入
+Infrastructure 后，通用 DAG 抽象与服务器调度外壳分目录维护：
+
+- `Scheduling/Dag/`：DAG 节点、边、诊断、编译、分层、段计划和通用执行器；
+- `Scheduling/` 根目录：`EcsServer`、服务器注册键、屏障契约、Tick Context 和组合入口。
+
+2026-11-26 按指令把 `EcsDagExecutor` 与 `ComponentSystemType` 移入 Infrastructure 后：
 
 | 项 | 状态 |
 | --- | --- |
@@ -163,7 +168,7 @@ src/NSSLC.Server/Registration/Dag/
 编译出的 `Order` 是一串 key，需要有人把它变成真实调用。执行器已于 2026-11-26 移入本目录：
 
 ```
-src/NSSLC.Infrastructure/Scheduling/EcsDagExecutor.cs
+src/NSSLC.Infrastructure/Scheduling/Dag/EcsDagExecutor.cs
 ```
 
 ```csharp
@@ -220,10 +225,10 @@ EcsDagExecutor.Create(systems, IReadOnlyList<ComponentSystemType>)
 启动 `NSSLC.Server` 跑真实世界，输出：
 
 ```
-[dag] Info  DeclaredDataEdge  'PlayerInputApply -> MovementIntentApply  backed by [MovementIntentRequestQueueComponent]
-[dag] Info  DeclaredDataEdge  'NpcAiIntent -> MovementIntentApply       backed by [MovementIntentRequestQueueComponent]
+[dag] Info  DeclaredDataEdge  'PlayerInputApply -> MovementIntentOwner backed by [MovementIntent]
+[dag] Info  DeclaredDataEdge  'NpcMovementIntent -> MovementIntentOwner backed by [MovementIntent]
 [dag] Info  DeclaredDataEdge  'GravityTick -> SpatialSimulation         backed by [GravityStateComponent]
-[dag] Info  DeclaredDataEdge  'MovementIntentApply -> SpatialSimulation backed by [MovementIntent]
+[dag] Info  DeclaredDataEdge  'MovementIntentOwner -> SpatialSimulation backed by [MovementIntent]
 [dag] data=4 control=21 unordered=0 nodes=48 phases=4
 ```
 

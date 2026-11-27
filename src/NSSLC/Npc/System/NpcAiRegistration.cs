@@ -11,7 +11,7 @@ namespace Terraria.Unshared.Npc;
 /// <remarks>
 /// Behaviors are registered from a sealed <see cref="NpcAiCatalog"/>: the catalog is the single
 /// statement of which NPC behaviors exist, what each reads and what each may emit. Construction
-/// proves the read half here; the emit half is proven by <see cref="NpcAiIntentAdapter"/>, which
+/// proves the read half here; the emit half is proven by <see cref="NpcBehaviorStateSystem"/>, which
 /// owns the dispatch table it validates against.
 /// </remarks>
 public sealed class NpcAiRuntime : IDisposable

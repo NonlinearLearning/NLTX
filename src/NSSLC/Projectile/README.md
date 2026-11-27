@@ -1,7 +1,7 @@
 # Projectile 领域
 
-这个目录保存 Projectile 的原子组件、按内容族切分的不可变定义与行为目录、共享 AI 行为适配
-和 Arch Tick 适配器。它不保存网络协议、表现状态、Tile 存储或长期 Projectile 聚合
+这个目录保存 Projectile 的原子组件、按内容族切分的不可变定义与行为目录、共享 AI 行为和 Arch Tick 系统。
+它不保存网络协议、表现状态、Tile 存储或长期 Projectile 聚合
 对象；组件本身不持有 Arch `World`，生命周期/候选/提交系统只在明确边界接收宿主提供的世界。
 
 ## 组合模型
@@ -65,11 +65,11 @@ provider 自己不认识任何一种事实，只在行为声明过某项事实�
 ```text
 BehaviorId/ProfileId
         ↓ catalog validation
-AiSystem<ProjectileAiIntent>
+AiSystem<ProjectileMovementIntent>
         ↓ component facts at the query boundary
-ProjectileAiIntent
+ProjectileMovementIntent
         ↓
-ProjectileMovementIntentSystem → MovementIntentRequestSystem
+ProjectileAiMovementSystem → MovementAccess
         ↓
 PhysicsContactBuffer → CombatAttackIntentBuffer → Combat admission/commit → penetration/immunity → lifecycle termination
 ```
@@ -83,6 +83,10 @@ PhysicsContactBuffer → CombatAttackIntentBuffer → Combat admission/commit �
 
 Projectile 行为属于共享 AI 系统的一种实现，不建立独立的 `ProjectileBehaviorSystem`。AI 不
 直接写 `LocationComponent`、`VelocityComponent`、目标 `LifeComponent` 或实体结构。
+
+AI 输入可以在查询边界从多个组件投影成一次性 `AiSnapshot`，但 Projectile 不得把组件字段重新
+打包成复合状态。`ProjectileAiMovementSystem` 只负责绑定、计算并向
+`MovementAccess` 提交并裁决速度请求；Projectile 不保存额外 AI 心跳状态。
 
 ## 模拟与提交
 
@@ -106,10 +110,11 @@ Projectile 碰撞入口消费共享 `PhysicsContactBuffer` 的几何事实；通
 
 | 阶段 | 系统 | 职责 |
 | --- | --- | --- |
-| Preparation | `ProjectileItemUseSpawnSystem` | 消费本帧使用事实，按 `ItemUse.Shoot` 入队生成请求（队列按 tick 归属，必须与生成同阶段） |
+| Preparation | `ProjectileItemUseSpawnSystem` | 消费本帧使用事实，按 `ItemUse.Shoot` 入队共享 Emission 意图 |
+| Preparation | `EmissionDrainSystem<TResult>` + `ProjectileEmissionDrainProcessor` | 排空共享意图，解析投射物内容并入队生成请求 |
 | Preparation | `ProjectileSpawnRequestSystem` / `ProjectileLifecycleSystem` | 生成弹体并装配内容定义 |
-| Preparation | `ProjectileTargetAcquisitionSystem` → `ProjectileAiAdapter` | 锁定目标并算出本帧速度意图，覆盖默认 `Stop` 意图 |
-| Simulation | `ProjectileMovementIntentSystem` → `MovementIntentRequestSystem` | 刷新并装入本帧位移意图 |
+| Preparation | `ProjectileTargetAcquisitionSystem` → `ProjectileAiMovementSystem` | 锁定目标；AI 只向 Movement 请求队列提交本帧速度意图 |
+| Simulation | `MovementAccess` | 安装并裁决 Projectile AI、玩家输入和其它生产者提交的本帧位移意图 |
 | Simulation | `SpatialSimulationCoordinatorSystem` | 唯一位移写者；产出实体接触事实与瓦片接触事实 |
 | Simulation | `ProjectileTileResolutionSystem` | 消费瓦片接触：按 `ConsumeOrder` 判预算 → 反射速度 + 入位移意图，或入终止队列 |
 | Simulation | `ProjectileDamageRequestSystem` | 消费实体接触，预扣预算后入 `CombatAttackIntentQueue` |
@@ -118,7 +123,7 @@ Projectile 碰撞入口消费共享 `PhysicsContactBuffer` 的几何事实；通
 
 宿主需要把这些系统按段计划注册（屏障前的段按上表顺序），并为同一世界的 owner、NPC 和 Player
 注册统一的 `IEntityRuntimeResolver`；世界级队列（`TileContactQueueComponent`、
-`PhysicsContactQueueComponent`、`MovementIntentRequestQueueComponent`）必须是**单例**，
+`PhysicsContactQueueComponent`）必须是**单例**，
 同一组件出现两个宿主实体时 `SingletonComponent<T>` 会直接抛错。实现细节与行为证据见：
 
 - [Projectile 实现说明](../../../docs/reviews/audits/2026-10-25-projectile-implementation.md)：证据范围与行为参考

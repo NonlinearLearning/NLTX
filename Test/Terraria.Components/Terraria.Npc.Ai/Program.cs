@@ -40,17 +40,12 @@ CombatAttackCatalog attackDefinitions = new();
 attackDefinitions.Seal();
 // 攻击意图队列现在挂在世界级实体上，验证程序也必须建出这一实体。
 _ = world.Create(new CombatAttackIntentQueueComponent());
-_ = world.Create(new MovementIntentRequestQueueComponent());
-NpcAiIntentAdapter adapter = new(
+NpcBehaviorStateSystem behaviorState = new(
     world,
     ai.Entities,
     ai.Snapshots,
-    entities,
-    attackDefinitions,
     ai.Catalog);
-adapter.Initialize();
-// AI 现在只提交移动意图，由 Movement 域的系统安装到组件上。
-MovementIntentRequestSystem movementIntents = new(world, entities);
+NpcMovementIntentSystem movementOwner = new(world, entities);
 
 WorldRuntime spatialWorld = new(64, 64);
 WorldInteractionResult load = spatialWorld.Load(
@@ -61,8 +56,8 @@ if (!load.Succeeded)
 }
 
 SpatialSimulationCoordinatorSystem spatial = new(world, spatialWorld);
-adapter.Update(new EcsServerTickContext(world, 0, 1f / 60f));
-movementIntents.Update(new EcsServerTickContext(world, 0, 1f / 60f));
+behaviorState.Update(new EcsServerTickContext(world, 0, 1f / 60f));
+movementOwner.Update(new EcsServerTickContext(world, 0, 1f / 60f));
 ref MovementIntent initialSlimeIntent = ref world.Get<MovementIntent>(slime);
 Require(initialSlimeIntent.Source == MovementIntentSource.Ai, "Slime AI intent was not adapted.");
 Require(initialSlimeIntent.DesiredVelocity.X > 0f, "Slime did not target the player to its right.");
@@ -84,8 +79,8 @@ for (long tick = 1; tick <= 245; tick++)
   grounding = new GroundingComponent(true, false, Vector2.UnitY);
   ref GroundingComponent guideGrounding = ref world.Get<GroundingComponent>(guide);
   guideGrounding = new GroundingComponent(true, false, Vector2.UnitY);
-  adapter.Update(new EcsServerTickContext(world, tick, 1f / 60f));
-movementIntents.Update(new EcsServerTickContext(world, tick, 1f / 60f));
+  behaviorState.Update(new EcsServerTickContext(world, tick, 1f / 60f));
+  movementOwner.Update(new EcsServerTickContext(world, tick, 1f / 60f));
   if (world.Get<MovementIntent>(slime).JumpRequested)
   {
     observedJump = true;
@@ -105,8 +100,8 @@ for (long tick = 246; tick <= 500; tick++)
 {
   ref GroundingComponent guideGrounding = ref world.Get<GroundingComponent>(guide);
   guideGrounding = new GroundingComponent(true, false, Vector2.UnitY);
-  adapter.Update(new EcsServerTickContext(world, tick, 1f / 60f));
-movementIntents.Update(new EcsServerTickContext(world, tick, 1f / 60f));
+  behaviorState.Update(new EcsServerTickContext(world, tick, 1f / 60f));
+  movementOwner.Update(new EcsServerTickContext(world, tick, 1f / 60f));
 }
 
 Require(world.Get<NpcBehaviorStateComponent>(guide).Phase == NpcBehaviorPhase.Idle,
@@ -114,7 +109,7 @@ Require(world.Get<NpcBehaviorStateComponent>(guide).Phase == NpcBehaviorPhase.Id
 Require(world.Get<MovementIntent>(guide).DesiredVelocity == Vector2.Zero,
     "Guide retained walking velocity after entering Idle.");
 Require(ai.Entities.BindingCount == 2, "Guide and Slime AI bindings were not retained.");
-adapter.Dispose();
+ai.Dispose();
 VerifyDeclarationDrivesInputs(world);
 VerifyAnchorOrdering();
 VerifyCommitTable();
@@ -269,7 +264,7 @@ static void VerifyAnchorOrdering()
   contradictory.Add(catalog.Declarations[0]);
   contradictory.Add(new NpcAiBehaviorDeclaration(
       catalog.Declarations[1].Behavior,
-      new[] { NpcAiIntentKind.Move },
+      new[] { NpcAiIntentKind.SetBehaviorState },
       after: new[] { AiAnchor.MovementCommit },
       before: new[] { AiAnchor.InputApply }));
   contradictory.Seal();
@@ -318,8 +313,6 @@ static void VerifyCommitTable()
       "The declared commit set does not project from the declarations.");
   Require(declared.Contains(typeof(NpcBehaviorStateComponent)),
       "The NPC AI domain does not declare its own behavior state as a commit target.");
-  Require(declared.Contains(typeof(MovementIntentRequestQueueComponent)),
-      "The NPC AI domain does not declare the movement request queue as a commit target.");
   Console.WriteLine(
       $"PASS commit-table | kinds={kinds.Length} targets={declared.Count} " +
       $"allowed={NpcAiIntentCommitTable.AllowedTargets.Count} unhandled-rejected=True");

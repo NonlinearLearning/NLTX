@@ -32,22 +32,24 @@
 | `GravityStateComponent` | 当前帧求值后的重力投影 | `GravityModifierSystem` |
 
 `MovementIntent` 是一次性输入，不是成功的移动结果。它带有来源、来源 revision、tick 和
-优先级，系统必须在执行时重新检查实体、能力、tick 和世界版本。
+优先级。生产者通过 `IMovementAccess.Write` 提交，Movement owner 按优先级、来源等级、稳定
+节点序和访问序列裁决；系统必须在执行时重新检查实体、能力、tick 和世界版本。
 
 ## 与 AI 的协作
 
 ```text
 PlayerInput / AiEntitySystem / CombatEffect
-        ↓ MovementIntent
-MovementIntentResolver
-        ↓ 一个已选择的请求
+        ↓ IMovementAccess.Write
+MovementAccess arbitration
+        ↓ 当前 tick 的最终意图
 Physics.SpatialSimulationSystem
         ↓ SpatialSimulationResult
 Physics.SpatialSimulationCoordinatorSystem
         ↓ Location + Velocity + Contact
 ```
 
-AI 只能返回意图，不能取得 Arch 组件的可写引用。击退、爆炸和冲刺同样先产生意图或外部
+AI 只能返回 Movement owner 能理解的意图，不能把 Projectile、Combat 或生命周期状态字段
+夹带进 Movement 请求，也不能取得 Arch 组件的可写引用。击退、爆炸和冲刺同样先产生意图或外部
 力请求，由空间提交边界统一写入速度和位置。
 
 ## 重力

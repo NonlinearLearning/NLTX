@@ -51,7 +51,7 @@
     EcsServerRegistrationOrder.ValidateDataFlow(registrations);
     using EcsServer server = EcsServer.Create(ecsWorld, registrations);
 
-当前 EcsServer 位于 src/NSSLC/Share/Scheduling/EcsServer.cs：
+当前 EcsServer 位于 src/NSSLC.Infrastructure/Scheduling/EcsServer.cs：
 
 - 使用 DeclareInOrder 形成注册声明序；
 - 直接创建并执行单个全局 EcsDagExecutor；
@@ -62,19 +62,19 @@
 
 系统 B 的基础设施文件仍在：
 
-- src/NSSLC.Infrastructure/Scheduling/EcsSegmentPlan.cs
-- src/NSSLC.Infrastructure/Scheduling/EcsBarrierExecutor.cs
-- src/NSSLC.Infrastructure/Scheduling/EcsSegmentCompiler.cs
-- src/NSSLC.Infrastructure/Scheduling/DagCompiler.cs
-- src/NSSLC.Infrastructure/Scheduling/DagLayering.cs
-- src/NSSLC.Infrastructure/Scheduling/DagLayerPlan.cs
-- src/NSSLC.Infrastructure/Scheduling/DagNode.cs
-- src/NSSLC.Infrastructure/Scheduling/DagEdge.cs
-- src/NSSLC.Infrastructure/Scheduling/DagDiagnostic.cs
-- src/NSSLC.Infrastructure/Scheduling/DagSchedule.cs
-- src/NSSLC.Infrastructure/Scheduling/EcsDagExecutor.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentPlan.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/EcsBarrierExecutor.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/EcsSegmentCompiler.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagCompiler.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagLayering.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagLayerPlan.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagNode.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagEdge.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagDiagnostic.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/DagSchedule.cs
+- src/NSSLC.Infrastructure/Scheduling/Dag/EcsDagExecutor.cs
 
-结构角色校验仍在 src/NSSLC/Share/Scheduling/EcsBarrierContract.cs，角色输入仍在 EcsServerSystemRegistration 的 StructurallyWrites 和 ReadsFreshEntities 属性中。
+结构角色校验仍在 src/NSSLC.Infrastructure/Scheduling/EcsBarrierContract.cs，角色输入仍在 EcsServerSystemRegistration 的 StructurallyWrites 和 ReadsFreshEntities 属性中。
 
 当前验证项目仍包含两类测试：
 
@@ -86,7 +86,7 @@
 
 ### 3.1 删除系统 A 的生产执行代码
 
-src/NSSLC/Share/Scheduling/EcsServer.cs：
+src/NSSLC.Infrastructure/Scheduling/EcsServer.cs：
 
 - 删除 EcsServer 对 DeclareInOrder 作为生产排序权威的依赖；
 - 删除直接持有并执行单个全局 EcsDagExecutor 的生产路径；
@@ -106,7 +106,7 @@ src/NSSLC.Server/Program.cs：
 
 ### 3.2 恢复系统 B 的生产执行代码
 
-src/NSSLC/Share/Scheduling/EcsServer.cs：
+src/NSSLC.Infrastructure/Scheduling/EcsServer.cs：
 
 - 恢复 _segmentPlan、EcsBarrierExecutor 和屏障回调字段；
 - 将带计划的 Create 重载设为生产入口；

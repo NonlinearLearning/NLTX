@@ -65,7 +65,7 @@ NPC 射击、套装效果、鞭子、召唤物、链式弹、图格与电路全�
 
 | # | 决策 |
 | --- | --- |
-| D1 | Emission 作为独立系统放在 `Share/` 下 |
+| D1 | Emission 的共享队列与通用排空系统放在 `Share/` 下；目标域提供处理器 |
 | D2 | Emission 只处理生成：入参为发射者、内容 id、生成位置；**不传速度，不传碰撞体与尺寸** |
 | D3 | 出生速度由 AI 系统负责计算，Emission 不提供 |
 | D4 | AI **不得靠补挂**：`AiComponent` 随实体生成即装配，AI 绑定在实体存在的第一个 tick 完成 |
@@ -149,7 +149,10 @@ Simulation 产生发射事实，接入时必须先经一个事实队列跨到 Pr
   ├─ Projectile 链式   → EmissionQueue.Enqueue(Emitter=父弹, childId, origin)
   └─ 套装 / 鞭 / 召唤  → EmissionQueue.Enqueue(Emitter, contentId, origin)
         ↓
-EmissionDrainSystem（Preparation，Unshared.Projectiles）
+EmissionDrainSystem<TReturn>（Preparation，Share.Emission）
+  └─ 对每条意图调用目标域 IEmissionDrainProcessor<TReturn>
+        ↓
+ProjectileEmissionDrainProcessor（Unshared.Projectiles）
   ├─ 解析 ContentId → ProjectileCatalog.TryGet
   ├─ 解析 Emitter   → 生成请求 Owner
   ├─ 推导 Faction   → 读 Emitter 的 EntityFactionComponent，缺失按 Neutral
@@ -165,8 +168,9 @@ ProjectileLifecycleSystem.TrySpawn
 ProjectileAiAdapter → 绑定 → Calculate → MovementIntent → SpatialSimulation
 ```
 
-`EmissionDrainSystem` 的失败分支不抛异常（tick 管线里抛异常会打断整帧），
-逐条记入 `Results`，沿用 `ProjectileItemUseSpawnStatus` 的既有形态。
+通用 `EmissionDrainSystem<TResult>` 不定义目标域失败码；它按入队顺序保存处理器返回的逐条结果。
+Projectile 处理器的失败分支不抛异常（tick 管线里抛异常会打断整帧），逐条记入
+`EmissionDrainResult`，沿用 `ProjectileItemUseSpawnStatus` 的既有形态。
 
 ## 5. AI 接管时序
 
@@ -220,7 +224,9 @@ D4 把组件装配前移到生成期后，这个约束不再成立，绑定可�
 | `Share/Emission/Command/EmissionRequest.cs` | 三字段发射意图 |
 | `Share/Emission/Component/EmissionQueueComponent.cs` | tick 级队列，与 `ProjectileSpawnQueueComponent` 同形 |
 | `Share/Emission/Command/EmissionQueue.cs` | 单例定位 + 入队入口，与 `ProjectileSpawnQueue` 同形 |
-| `Projectile/EmissionDrainSystem.cs` | 排空意图 → 生成请求 |
+| `Share/Emission/EmissionDrainSystem.cs` | 通用排空意图并委托目标域处理器 |
+| `Share/Emission/System/IEmissionDrainProcessor.cs` | 目标域处理器契约 |
+| `Projectile/System/ProjectileEmissionDrainProcessor.cs` | Projectile 意图解析与生成请求翻译 |
 | `Projectile/System/EmissionDrainResult.cs` / `EmissionDrainStatus.cs` | 逐条路由结果 |
 
 ### 6.2 改写
@@ -254,7 +260,7 @@ D4 把组件装配前移到生成期后，这个约束不再成立，绑定可�
 | 批次 | 内容 | 独立可验收 |
 | --- | --- | --- |
 | P0 | D6：碰撞体进内容组合，删除 `EntitySizeComponent`，`ProjectileSpawnRequest` 去几何 | 是（不依赖 Emission） |
-| P1 | `Share/Emission` 三件套 + `EmissionDrainSystem` | 是（可先用现有物品使用驱动） |
+| P1 | `Share/Emission` 三件套 + 通用 `EmissionDrainSystem` + Projectile 处理器 | 是（可先用现有物品使用驱动） |
 | P2 | `ProjectileItemUseSpawnSystem` 改走 Emission | 是（行为等价） |
 | P3 | D3/D4：速度移出生成、`AiComponent` 生成期装配、查询内绑定 | 是 |
 | P4 | D5：删除 `ProjectileMovementIntentSystem`，适配器补兜底 | 是（P3 之后才安全） |

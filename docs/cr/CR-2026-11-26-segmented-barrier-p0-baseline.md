@@ -4,7 +4,7 @@
 - 日期：2026-11-26
 - 范围：`src/NSSLC.Server/Registration/EcsServerRegistrationOrder.cs`（新增）、
   `src/NSSLC.Server/Program.cs`、`src/NSSLC/Share/Entity/System/EcsServer.cs`、
-  `src/NSSLC/Share/Entity/Command/EcsServerCommandBuffer.cs`、
+  `src/NSSLC.Infrastructure/Scheduling/EcsServerCommandBuffer.cs`、
   `Test/NSSLC.Server/Terraria.Server.GoldenProbe/Program.cs`（新增）、
   `Test/Terraria.Components/Terraria.Entity.Scheduling/Program.cs`
 - 上游：[分段屏障与层级调度执行计划](../plans/2026-11-26-segmented-barrier-and-layering-execution-plan.md) §5

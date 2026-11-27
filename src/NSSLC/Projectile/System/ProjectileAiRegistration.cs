@@ -8,7 +8,7 @@ namespace Terraria.Unshared.Projectiles;
 /// </summary>
 public static class ProjectileAiRegistration
 {
-  public static AiSystem<ProjectileAiIntent> CreateSystem(
+  public static AiSystem<ProjectileMovementIntent> CreateSystem(
       ProjectileBehaviorCatalog catalog,
       ProjectileBehaviorProfile homingProfile)
   {
@@ -22,17 +22,17 @@ public static class ProjectileAiRegistration
           nameof(homingProfile));
     }
 
-    AiSystem<ProjectileAiIntent> system = new();
+    AiSystem<ProjectileMovementIntent> system = new();
     system.Register<ProjectileStraightAiBehavior>();
     system.Register(() => new ProjectileHomingAiBehavior(homingProfile));
     return system;
   }
 
-  public static AiBinding<ProjectileAiIntent> Bind(
-      AiSystem<ProjectileAiIntent> system,
+  public static AiBinding<ProjectileMovementIntent> Bind(
+      AiSystem<ProjectileMovementIntent> system,
       ProjectileBehaviorCatalog catalog,
       in AiBehaviorSelectionComponent behavior,
-      Func<ProjectileBehaviorProfile, AiBehavior<ProjectileAiIntent>> factory)
+      Func<ProjectileBehaviorProfile, AiBehavior<ProjectileMovementIntent>> factory)
   {
     ArgumentNullException.ThrowIfNull(system);
     ArgumentNullException.ThrowIfNull(catalog);

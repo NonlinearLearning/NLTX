@@ -192,7 +192,7 @@ AiEntityResult<MyEntityKey, ExampleAiIntent> stopped =
 - 实体定义不应变成处理所有实体行为的总控系统。
 - Arch Archetype 是存储和查询布局，不等同于业务实体类型；多个定义可能具有相同组件集合。
 
-实体定义和 AI 协调代码仍然不依赖 Arch。`EcsServer` 位于 `Share/Scheduling/`，是显式 Arch.System
+实体定义和 AI 协调代码仍然不依赖 Arch。`EcsServer` 位于 `NSSLC.Infrastructure/Scheduling/`，是显式 Arch.System
 组织适配器：宿主把需要运行的 `ISystem<EcsServerTickContext>` 按顺序传入，由服务器宿主
 拥有时钟并调用 `Initialize`/`Update`。它只组织已经注册的系统，不自动发现 NSSLC 系统，
 也不负责网络、文件、持久化或服务器后台线程。结构变化由同目录的

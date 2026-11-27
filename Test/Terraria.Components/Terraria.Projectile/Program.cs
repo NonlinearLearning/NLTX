@@ -144,9 +144,8 @@ behaviors.Seal();
 
 using ArchWorld world = ArchWorld.Create();
 ProjectileRuntimeRegistry registry = new(worldScope: 1);
-// 意图落地只剩一条通道：生产者入队、MovementIntentRequestSystem 安装。
+// MovementAccess 是生产者进入 Movement owner 的唯一值写入端口。
 // 缺了这个宿主实体，任何意图生产者都会在 Require 处失败，所以它和世界一起建。
-world.Create(new MovementIntentRequestQueueComponent());
 ProjectileCatalog catalog = new();
 ProjectileId definitionId = new("probe.arrow");
 catalog.Register(Recipe("probe.arrow", initialVelocity: new Vector2(6f, -3f)));
@@ -191,7 +190,6 @@ ArchEntity projectile = result.Entity;
   ("EntityFactionComponent", world.Has<EntityFactionComponent>(projectile)),
   ("EntityCollisionCapabilityComponent", world.Has<EntityCollisionCapabilityComponent>(projectile)),
   ("AiBehaviorSelectionComponent", world.Has<AiBehaviorSelectionComponent>(projectile)),
-  ("ProjectileBehaviorStateComponent", world.Has<ProjectileBehaviorStateComponent>(projectile)),
   ("ProjectileLifetimeStateComponent", world.Has<ProjectileLifetimeStateComponent>(projectile)),
   ("ProjectilePenetrationStateComponent", world.Has<ProjectilePenetrationStateComponent>(projectile)),
   ("ProjectileHitImmunityStateComponent", world.Has<ProjectileHitImmunityStateComponent>(projectile)),
@@ -350,14 +348,13 @@ SpatialSimulationCoordinatorSystem coordinator = new(world, probeWorld);
 // 生产顺序：先由 AI 产出本帧速度意图，再由协调系统模拟。缺了这一步，投射物的意图 tick
 // 会停在上一次安装时的值，被 intent.Tick != frame.Tick 校验永久拒绝——这正是本条要防的回归。
 // CreateSystem 的第二个参数是"追踪类行为的原型 profile"，它要求绑定到 ProjectileHomingAiBehavior。
-AiEntitySystem<ArchEntity, ProjectileAiIntent> mainAi = new(
+AiEntitySystem<ArchEntity, ProjectileMovementIntent> mainAi = new(
     ProjectileAiRegistration.CreateSystem(
         behaviors,
         behaviors.Get(new AiBehaviorId("HomingProjectile"), new AiBehaviorProfileId("homing.default"))));
-ProjectileAiAdapter intentSystem = new(
+ProjectileAiMovementSystem intentSystem = new(
     world, mainAi, new ProjectileAiSnapshotProvider(world, registry), behaviors, registry);
 intentSystem.Update(new EcsServerTickContext(world, 8, 0.5f));
-new MovementIntentRequestSystem(world, registry).Update(new EcsServerTickContext(world, 8, 0.5f));
 Check(
     "intent-refreshed-to-current-tick",
     world.Get<MovementIntent>(projectile).Tick == 8,
@@ -401,7 +398,6 @@ Check("fast-spawn-applied", fastResult.Status == ProjectileLifecycleStatus.Appli
 
 Vector2 fastBefore = world.Get<LocationComponent>(fastResult.Entity).Coordinates;
 intentSystem.Update(new EcsServerTickContext(world, 13, 0.5f));
-new MovementIntentRequestSystem(world, registry).Update(new EcsServerTickContext(world, 13, 0.5f));
 coordinator.Update(new EcsServerTickContext(world, 13, 0.5f));
 Vector2 fastAfter = world.Get<LocationComponent>(fastResult.Entity).Coordinates;
 // 这两条断言在 P3 被改写：原来的 kinematics-substep-not-advanced / substep-does-not-scale-distance
@@ -418,8 +414,7 @@ using (ArchWorld p3World = ArchWorld.Create())
 {
   ProjectileRuntimeRegistry p3Registry = new(worldScope: 2);
   // 意图队列是"世界级单例"：整个隔离世界只建一次，后面几帧复用同一个宿主。
-  p3World.Create(new MovementIntentRequestQueueComponent());
-  // D5 之后没有"每帧 Stop 续命"那条路了：速度意图只能由 AI 适配器产出。
+    // D5 之后没有"每帧 Stop 续命"那条路了：速度意图只能由 AI 适配器产出。
   ProjectileBehaviorCatalog p3Behaviors = new();
   p3Behaviors.Register(new ProjectileBehaviorProfile(
       new AiBehaviorId("Straight"),
@@ -443,13 +438,13 @@ using (ArchWorld p3World = ArchWorld.Create())
       turnRate: 0f,
       range: 0f));
   p3Behaviors.Seal();
-  AiEntitySystem<ArchEntity, ProjectileAiIntent> p3Ai = new(
+  AiEntitySystem<ArchEntity, ProjectileMovementIntent> p3Ai = new(
       ProjectileAiRegistration.CreateSystem(
           p3Behaviors,
           p3Behaviors.Get(
               new AiBehaviorId("HomingProjectile"),
               new AiBehaviorProfileId("homing.default"))));
-  ProjectileAiAdapter p3Adapter = new(
+  ProjectileAiMovementSystem p3Adapter = new(
       p3World, p3Ai, new ProjectileAiSnapshotProvider(p3World, p3Registry), p3Behaviors, p3Registry);
   ProjectileCatalog p3Catalog = new();
   ProjectileId p3FastId = new("probe.fast");
@@ -474,8 +469,7 @@ using (ArchWorld p3World = ArchWorld.Create())
   // 意图必须先续到本帧：空间系统第一道校验就是 intent.Tick != frame.Tick 直接拒绝。
   // 续意图的活归 AI 适配器（AI 每帧产出速度意图），不再是那条已删除的 Stop 兜底系统。
   p3Adapter.Update(new EcsServerTickContext(p3World, 1, 0.5f));
-  new MovementIntentRequestSystem(p3World, p3Registry).Update(new EcsServerTickContext(p3World, 1, 0.5f));
-  int before = p3Probe.MoveCount;
+    int before = p3Probe.MoveCount;
   p3Coordinator.Update(new EcsServerTickContext(p3World, 1, 0.5f));
   Check(
       "substep-emits-one-move-per-substep",
@@ -496,8 +490,7 @@ using (ArchWorld p3World = ArchWorld.Create())
   SpatialSimulationCoordinatorSystem p3WalledCoordinator = new(
       p3World, new WallSpatialWorld(blockedX: 320f), simulation: null, handles: p3Registry);
   p3Adapter.Update(new EcsServerTickContext(p3World, 2, 0.5f));
-  new MovementIntentRequestSystem(p3World, p3Registry).Update(new EcsServerTickContext(p3World, 2, 0.5f));
-  p3WalledCoordinator.Update(new EcsServerTickContext(p3World, 2, 0.5f));
+    p3WalledCoordinator.Update(new EcsServerTickContext(p3World, 2, 0.5f));
   IReadOnlyList<TileContactFact> p3Contacts = p3TileQueue.Drain();
   Check(
       "tile-contact-recorded",
@@ -539,15 +532,11 @@ using (ArchWorld p3World = ArchWorld.Create())
   // 顺序与宿主注册一致：意图刷新 → 装入意图 → 空间推进 → 瓦片结算。
   // 意图装入必须夹在中间：上一帧结算写入速度与意图，本帧先让两者对齐再推进。
   p3Adapter.Update(new EcsServerTickContext(p3World, 3, 0.5f));
-  new MovementIntentRequestSystem(p3World, p3Registry).Update(
-      new EcsServerTickContext(p3World, 3, 0.5f));
-  p4Coordinator.Update(new EcsServerTickContext(p3World, 3, 0.5f));
+    p4Coordinator.Update(new EcsServerTickContext(p3World, 3, 0.5f));
   p4TileSystem.Update(new EcsServerTickContext(p3World, 3, 0.5f));
   // 第二帧：验证"上一帧的反射"确实被下一次空间推进采纳，而不是只写在组件里。
   p3Adapter.Update(new EcsServerTickContext(p3World, 4, 0.5f));
-  new MovementIntentRequestSystem(p3World, p3Registry).Update(
-      new EcsServerTickContext(p3World, 4, 0.5f));
-  p4Coordinator.Update(new EcsServerTickContext(p3World, 4, 0.5f));
+    p4Coordinator.Update(new EcsServerTickContext(p3World, 4, 0.5f));
   Console.WriteLine($"[diagZ] {p3World.IsAlive(p4Bouncer.Entity)} queueAfter={p3TileQueue.Count} results={p4TileSystem.Results.Count} x={p3World.Get<LocationComponent>(p4Bouncer.Entity).Coordinates.X:0.0} policy={p3World.Has<ProjectileBouncePolicyComponent>(p4Bouncer.Entity)}");
   Vector2 p4AfterBounce = p3World.Get<VelocityComponent>(p4Bouncer.Entity).LinearVelocity;
   ProjectilePenetrationStateComponent p4AfterState =
@@ -823,7 +812,9 @@ world.Add(owner, new LocationComponent(new Vector2(320f, 480f)));
 world.Add(owner, new EntityFactionComponent(Faction.Friendly));
 
 // 接缝只产出发射意图，不碰投射物目录：定义解析归排空系统。
-EmissionDrainSystem emissionDrain = new(world, shootProjectiles, registry, registry);
+EmissionDrainSystem<EmissionDrainResult> emissionDrain = new(
+    world,
+    new ProjectileEmissionDrainProcessor(world, shootProjectiles, registry, registry));
 ProjectileItemUseSpawnSystem itemUseSpawnSystem = new(
     world, registry, registry, shootCatalog);
 PlayerItemUseFactQueueComponent factQueueComponent = PlayerItemUseFactQueue.Require(world);
@@ -1056,6 +1047,26 @@ Check(
         $"fresh={emissionFresh.Count} leftAfterDrain={emissionLeftAfterDrain}" +
         "（跨 tick 不返回、不自清，排空后不留残）");
 
+// 通用排空器只负责同 tick 消费和按入队顺序委托；目标域处理器决定结果类型与副作用。
+RecordingEmissionProcessor genericProcessor = new();
+EmissionDrainSystem<string> genericDrain = new(world, genericProcessor);
+EmissionQueue.Enqueue(
+    world,
+    new EmissionRequest(ownerHandle, "generic.first", Vector2.Zero),
+    tick: 30);
+EmissionQueue.Enqueue(
+    world,
+    new EmissionRequest(ownerHandle, "generic.second", Vector2.One),
+    tick: 30);
+genericDrain.Update(new EcsServerTickContext(world, 30, 1f / 60f));
+Check(
+    "generic-emission-drain-delegates-in-order",
+    genericProcessor.Requests.Count == 2 &&
+        genericProcessor.Requests[0].ContentId == "generic.first" &&
+        genericProcessor.Requests[1].ContentId == "generic.second" &&
+        genericDrain.Results.SequenceEqual(["30:generic.first", "30:generic.second"]),
+    $"requests={genericProcessor.Requests.Count} results={string.Join(",", genericDrain.Results)}");
+
 // ---- §4 第 8 项：行为目录与声明目录的边界 ----
 // 处置结论是"不合并"：声明的键是行为类型（谁实现、读什么），profile 的键是
 // (BehaviorId, ProfileId)（这一条内容用哪组数）。两者都叫目录，答的问题不同；合并要么把
@@ -1109,7 +1120,7 @@ Check(
 
 // ---- P2：AI 运行入口 + 目标获取 ----
 // 这一组固定的是"行为差异来自内容定义"：同一套 AI 运行时，追踪 profile 会转向目标，
-// 直线 profile 保持速度；目标版本号在换目标时递增，行为状态每 tick 推进。
+// 直线 profile 保持速度；目标版本号在换目标时递增。
 const float p2Delta = 1f / 60f;
 ProjectileBehaviorCatalog p2Behaviors = new();
 p2Behaviors.Register(new ProjectileBehaviorProfile(
@@ -1134,16 +1145,15 @@ p2Behaviors.Register(new ProjectileBehaviorProfile(
     range: 0f));
 p2Behaviors.Seal();
 
-AiSystem<ProjectileAiIntent> p2AiSystem = ProjectileAiRegistration.CreateSystem(
+AiSystem<ProjectileMovementIntent> p2AiSystem = ProjectileAiRegistration.CreateSystem(
     p2Behaviors,
     p2Behaviors.Get(
         new AiBehaviorId("HomingProjectile"),
         new AiBehaviorProfileId("homing.default")));
-AiEntitySystem<ArchEntity, ProjectileAiIntent> p2AiEntities = new(p2AiSystem);
+AiEntitySystem<ArchEntity, ProjectileMovementIntent> p2AiEntities = new(p2AiSystem);
 ProjectileAiSnapshotProvider p2Snapshots = new(world, registry);
-ProjectileAiAdapter p2Adapter = new(world, p2AiEntities, p2Snapshots, p2Behaviors, registry);
+ProjectileAiMovementSystem p2Adapter = new(world, p2AiEntities, p2Snapshots, p2Behaviors, registry);
 ProjectileTargetAcquisitionSystem p2Targets = new(world, registry);
-MovementIntentRequestSystem p2Install = new(world, registry);
 SpatialSimulationCoordinatorSystem p2Spatial = new(world, probeWorld);
 
 ProjectileCatalog p2Catalog = new();
@@ -1197,11 +1207,9 @@ Check(
 void RunProjectileTick(long tick)
 {
   EcsServerTickContext context = new(world, tick, p2Delta);
-  p2Adapter.Update(context);
   p2Targets.Update(context);
   p2Adapter.Update(context);
-  // 安装步骤不可省：AI 只把意图投进队列，空间求解读的是组件。
-  p2Install.Update(context);
+  // AI 直接通过 MovementAccess 写入当前 tick 的最终 MovementIntent.
   p2Spatial.Update(context);
 }
 
@@ -1224,7 +1232,6 @@ for (long tick = 101; tick <= 140; tick++)
 
 Vector2 p2HomingVelocity = world.Get<VelocityComponent>(p2Homing.Entity).LinearVelocity;
 Vector2 p2StraightVelocity = world.Get<VelocityComponent>(p2Straight.Entity).LinearVelocity;
-long p2Rev = world.Get<ProjectileBehaviorStateComponent>(p2Homing.Entity).Revision;
 Check(
     "homing-turns-toward-target",
     p2HomingVelocity.Y > 6.5f && MathF.Abs(p2HomingVelocity.X) < 0.5f,
@@ -1241,7 +1248,6 @@ Check(
     "no-target-keeps-velocity",
     p2StraightVelocity == new Vector2(8f, 0f),
     $"velocity=({p2StraightVelocity.X:0.00},{p2StraightVelocity.Y:0.00})");
-Check("behavior-state-advances", p2Rev > 0, $"revision={p2Rev}");
 
 // 换目标：放一个更近的敌对阵营实体，版本号必须递增。
 EntityRuntimeHandle p2SecondHandle = registry.Allocate(EntityUuid.Create());
@@ -1258,27 +1264,17 @@ Check(
         p2Switched.Revision == 2,
     $"revision={(world.TryGet(p2Homing.Entity, out ProjectileTargetComponent r) ? r.Revision : -1)}");
 
-// ---- §4 第 6 项：意图写路径统一到请求队列 ----
-// 断言分两半：适配器跑完、安装之前组件必须没被改写（只有队列里有请求）；安装之后才落地。
-// 这两半合起来才证明"投射物域不持有 MovementIntent 的写权限"，只测最终值测不出来。
+// ---- §4 第 6 项：MovementAccess 直接提交并裁决 ----
 EcsServerTickContext p6Context = new(world, 142, p2Delta);
 p2Adapter.Update(p6Context);
-p2Targets.Update(p6Context);
-long p6TickBeforeAdapter = world.Get<MovementIntent>(p2Homing.Entity).Tick;
-p2Adapter.Update(p6Context);
-bool p6OnlyQueued =
-    world.Get<MovementIntent>(p2Homing.Entity).Tick == p6TickBeforeAdapter &&
-    MovementIntentRequestQueue.Require(world).Count > 0;
-p2Install.Update(p6Context);
 MovementIntent p6Installed = world.Get<MovementIntent>(p2Homing.Entity);
 Check(
-    "ai-intent-goes-through-request-queue",
-    p6OnlyQueued &&
-        p6Installed.Tick == 142 &&
+    "ai-intent-goes-through-movement-access",
+    p6Installed.Tick == 142 &&
         p6Installed.Source == MovementIntentSource.Ai &&
         p6Installed.HasDesiredVelocity &&
         p6Installed.DesiredVelocity.LengthSquared() > 0f,
-    $"queuedOnly={p6OnlyQueued} tick={p6Installed.Tick} source={p6Installed.Source} desired={p6Installed.DesiredVelocity.Length():0.00}");
+    $"accessApplied={p6Installed.Tick == 142} tick={p6Installed.Tick} source={p6Installed.Source} desired={p6Installed.DesiredVelocity.Length():0.00}");
 
 // ---- §4 第 7 项：快照投影改 contributor 形态 ----
 // 分工由断言固定：provider 只认识"哪些事实类型被声明过"，每个事实的来源域各住一个 contributor。
@@ -1870,5 +1866,16 @@ internal sealed class CountingContributor : IProjectileAiSnapshotContributor
   {
     Calls++;
     return snapshot;
+  }
+}
+
+internal sealed class RecordingEmissionProcessor : IEmissionDrainProcessor<string>
+{
+  public List<EmissionRequest> Requests { get; } = [];
+
+  public string Process(in EmissionRequest request, long tick)
+  {
+    Requests.Add(request);
+    return $"{tick}:{request.ContentId}";
   }
 }

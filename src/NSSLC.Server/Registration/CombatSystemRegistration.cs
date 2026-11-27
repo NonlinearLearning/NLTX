@@ -8,6 +8,8 @@ using Terraria.Share.Physics;
 using Terraria.Unshared.Player;
 using Terraria.Unshared.Projectiles;
 using Terraria.Share.Relationships;
+using Terraria.Share.Movement;
+using Terraria.Scheduling;
 
 namespace Terraria.Server;
 
@@ -57,7 +59,9 @@ public static class CombatSystemRegistration
           physicsContacts),
       new EcsServerSystemRegistration(
           ComponentSystemType.CombatProjectileTileResolution,
-          projectileTiles,reason: "Tile contacts are drained after the spatial step that produces them."),
+          projectileTiles,
+          reason: "Tile contacts are drained after the spatial step that produces them.",
+          runtimeWrites: [MovementRuntimeAccess.MovementIntentId]),
       new EcsServerSystemRegistration(
           ComponentSystemType.CombatProjectileLifetime,
           new ProjectileLifetimeTickSystem(world, handleResolver),reason: attributeDependencyKeys is null

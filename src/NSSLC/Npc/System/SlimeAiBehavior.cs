@@ -46,10 +46,7 @@ public sealed class SlimeAiBehavior : AiBehavior<NpcAiIntent>
     _jumpTimer = state.StateSlot1;
     _direction = state.StateSlot0;
     _initialized = state.ActionPhase > 0;
-    foreach (NpcAiIntent intent in intents)
-    {
-      output.Emit(intent);
-    }
+    output.Emit(state);
   }
 
   protected override void StopCore(AiOutput<NpcAiIntent> output)
@@ -57,6 +54,6 @@ public sealed class SlimeAiBehavior : AiBehavior<NpcAiIntent>
     _jumpTimer = -100f;
     _direction = 1f;
     _initialized = false;
-    output.Emit(new NpcAiIntent(NpcAiIntentKind.StopMovement));
+    output.Emit(new NpcAiIntent(NpcAiIntentKind.SetBehaviorState));
   }
 }

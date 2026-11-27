@@ -10,7 +10,7 @@ namespace Terraria.Unshared.Npc;
 /// is allowed to emit.
 /// </summary>
 /// <remarks>
-/// The emitted set is data, not documentation: <see cref="NpcAiIntentAdapter"/> checks it against
+/// The emitted set is data, not documentation: <see cref="NpcBehaviorStateSystem"/> checks it against
 /// its own dispatch table while it is constructed, so "behavior emits a kind nobody handles"
 /// becomes a startup failure instead of a mid-tick exception.
 /// </remarks>

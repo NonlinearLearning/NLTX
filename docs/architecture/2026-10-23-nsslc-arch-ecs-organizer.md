@@ -55,11 +55,11 @@ Arch Core 负责实体、组件存储和查询。它不会从组件自动发现�
 
 实现文件位于：
 
-- `src/NSSLC/Share/Scheduling/EcsServer.cs`（当前路径；本清单保留旧路径作为历史快照）
+- `src/NSSLC.Infrastructure/Scheduling/EcsServer.cs`
 - `src/NSSLC/Share/Entity/System/EcsServerPhase.cs`
-- `src/NSSLC/Share/Scheduling/EcsServerSystemRegistration.cs`
-- `src/NSSLC/Share/Scheduling/EcsServerTickContext.cs`
-- `src/NSSLC/Share/Entity/Command/EcsServerCommandBuffer.cs`
+- `src/NSSLC.Infrastructure/Scheduling/EcsServerSystemRegistration.cs`
+- `src/NSSLC.Infrastructure/Scheduling/EcsServerTickContext.cs`
+- `src/NSSLC.Infrastructure/Scheduling/EcsServerCommandBuffer.cs`
 
 阶段化装配：
 

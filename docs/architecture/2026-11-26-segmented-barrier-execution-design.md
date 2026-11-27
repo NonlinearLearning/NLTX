@@ -88,7 +88,7 @@ public sealed class EcsSegmentPlan<TKey>
           整个 tick 唯一一次
 ```
 
-- **段与段之间不需要等待**：执行器是串行 for 循环，天然有序（`EcsDagExecutor.cs:118-124`）。
+- **段与段之间不需要等待**：执行器是串行 for 循环，天然有序（`Scheduling/Dag/EcsDagExecutor.cs:118-124`）。
 - **屏障本身也不需要等待**：`Playback` 是同步方法，调用返回即落地（`EcsServerCommandBuffer.cs:155-201`）。
 
 设计要求的是"**恰好一次**"，不是"每次都等"。若将来开启段内并行，段间需要 `WaitAll`——那属于并行批次的主题，不在本文范围。
@@ -132,7 +132,7 @@ public void Update(long tick, float deltaTime)
 
 ### 3.4 段执行器
 
-`EcsDagExecutor` 原样复用，不做任何修改。它的契约就是"按给定的已排序列表调用"（`EcsDagExecutor.cs:11-13`），段恰好是这个形状：
+`EcsDagExecutor` 原样复用，不做任何修改。它位于 `Scheduling/Dag/`，契约就是"按给定的已排序列表调用"（`Scheduling/Dag/EcsDagExecutor.cs:11-13`），段恰好是这个形状：
 
 ```csharp
 Systems = EcsDagExecutor<ComponentSystemType, EcsServerTickContext>.Create(systems, keys);
@@ -170,7 +170,7 @@ public sealed class EcsBarrierExecutor<TKey, TContext>
 | 不推荐 | `EcsWaveExecutor` | 暗示并行，当前串行，名实不符 |
 | 不推荐 | `EcsStageExecutor` | `stage` 与 `phase` 在中英文里都易混 |
 
-附：`EcsDagExecutor` 已是历史遗留名（不含任何 DAG 逻辑，见 `EcsDagExecutor.cs:11-13`）。
+附：`EcsDagExecutor` 已是历史遗留名（不含任何 DAG 逻辑，见 `Scheduling/Dag/EcsDagExecutor.cs:11-13`）。
 本批**不**改名（避免扩散到验证项目），但在 `Scheduling/README.md` 标注"名称遗留，语义为按序执行器"。
 
 ## 4. 关键论据

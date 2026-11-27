@@ -9,7 +9,7 @@ namespace Terraria.Unshared.Npc;
 /// <remarks>
 /// This is the only place where an NPC behavior's inputs and outputs are stated.
 /// <see cref="NpcAiRuntime"/> registers from the sealed catalog and rejects a behavior whose reads
-/// cannot be projected; <see cref="NpcAiIntentAdapter"/> rejects a behavior whose emitted kinds it
+/// cannot be projected; <see cref="NpcBehaviorStateSystem"/> rejects a behavior whose emitted kinds it
 /// cannot dispatch.
 /// </remarks>
 public static class NpcAiDeclaration
@@ -32,16 +32,14 @@ public static class NpcAiDeclaration
         AiBehaviorDeclaration<NpcAiIntent>.For<GuideAiBehavior>(
             static requirements => new GuideAiBehavior(requirements),
             reads);
-    // GuideAiBehavior 提交行为状态与移动意图，StopCore 额外提交一次停止。
+    // AI 只提交行为状态；移动由 NpcMovementIntentSystem 根据状态和事实负责。
     return new NpcAiBehaviorDeclaration(
         behavior,
         new NpcAiIntentKind[]
         {
-          NpcAiIntentKind.SetBehaviorState,
-          NpcAiIntentKind.Move,
-          NpcAiIntentKind.StopMovement
+          NpcAiIntentKind.SetBehaviorState
         },
-        // AI 决策必须先于移动意图装入：适配器写意图队列，MovementIntentApply 读它。
+        // AI 状态必须先于 Movement owner：后者读取状态并提交 Movement 请求。
         after: new[] { AiAnchor.InputApply },
         before: new[] { AiAnchor.MovementCommit });
   }
@@ -57,14 +55,12 @@ public static class NpcAiDeclaration
         AiBehaviorDeclaration<NpcAiIntent>.For<SlimeAiBehavior>(
             static requirements => new SlimeAiBehavior(requirements),
             reads);
-    // SlimeAiRules 只产出行为状态与移动意图，StopCore 额外提交一次停止。
+    // SlimeAiRules 只产出行为状态；移动与跳跃由 Movement owner 负责。
     return new NpcAiBehaviorDeclaration(
         behavior,
         new NpcAiIntentKind[]
         {
-          NpcAiIntentKind.SetBehaviorState,
-          NpcAiIntentKind.Move,
-          NpcAiIntentKind.StopMovement
+          NpcAiIntentKind.SetBehaviorState
         },
         after: new[] { AiAnchor.InputApply },
         before: new[] { AiAnchor.MovementCommit });

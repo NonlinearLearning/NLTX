@@ -207,7 +207,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
         // AI 行为从实体速度读到它并接管，因此实体必须生成即带这一项，否则首帧无从计算。
         .Add(() => new VelocityComponent(_initialVelocity))
         .Add(() => new AiBehaviorSelectionComponent(_behaviorId, _profileId))
-        .Add(() => new ProjectileBehaviorStateComponent(0))
         .Add(() => new ProjectileLifetimeStateComponent(_lifetimeTicks))
         // 属性集每次生成新建：内容是只读模板，运行期会往里写每次生成的修正。
         // 不从内容克隆，因为内容侧已经没有可共享的实例。

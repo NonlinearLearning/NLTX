@@ -1,18 +1,19 @@
 using Terraria.Scheduling;
+using Terraria.Scheduling.Dag;
 using Terraria.Server;
 using Terraria.Share.Entities;
 
-// 48 键执行序的金基线探针。
+// 49 键执行序的金基线探针。
 //
 // 固定五件事：
 //   1. 生产注册的**执行序**（段优先、段内声明序）逐项等于冻结的金序列；
 //   2. 每个键恰好出现一次，且都是 ComponentSystemType 的定义成员；
-//   3. 四段各自是一段连续区间（7 / 23 / 14 / 4）——阶段被外置成段之后，这条从"阶段"改为"段"；
+//   3. 四段各自是一段连续区间（7 / 24 / 14 / 4）——阶段被外置成段之后，这条从"阶段"改为"段"；
 //   4. 屏障落在第 3 段之后：前三段在屏障前跑，投影段在屏障后跑；
-//   5. 分层基线（compiled 模式）也是冻结的：48 个节点、11 层、屏障在第 10 层之前。
+//   5. 分层基线（compiled 模式）也是冻结的：49 个节点、9 层、屏障在第 8 层之前。
 //      segmented 与 compiled 各自冻结，两者的差异由位移报告逐行解释。
 //
-// 为什么这里另存一份 48 键：EcsServerRegistrationOrder.Declared 是组合根启动时自检的活表，
+// 为什么这里另存一份 49 键：EcsServerRegistrationOrder.Declared 是组合根启动时自检的活表，
 // 本文件是 P0 记录的冻结基线。两边一致才说明"表没被顺手改过"，组合根再用 Validate 把表
 // 钉死到真实注册（见 src/NSSLC.Server/Program.cs）。
 int failures = 0;
@@ -33,11 +34,11 @@ ComponentSystemType[] golden =
     ComponentSystemType.CommunicationSessionTick,
     ComponentSystemType.CombatProjectileSpawn,
     ComponentSystemType.CombatProjectileTargetAcquisition,
-    ComponentSystemType.CombatProjectileAiAdapter,
+    ComponentSystemType.CombatProjectileAiMovement,
     ComponentSystemType.ProjectileItemUseSpawn,
     ComponentSystemType.CombatProjectileEmissionDrain,
 
-    // Simulation (23)
+    // Simulation (24)
     ComponentSystemType.PlayerInputApply,
     ComponentSystemType.LifeAttributeSynchronization,
     ComponentSystemType.CombatPhysicsContactCapture,
@@ -52,6 +53,7 @@ ComponentSystemType[] golden =
     ComponentSystemType.PlayerItemUse,
     ComponentSystemType.ChatDomain,
     ComponentSystemType.NpcAiIntent,
+    ComponentSystemType.NpcMovementIntent,
     ComponentSystemType.GravityTick,
     ComponentSystemType.AttributeTick,
     ComponentSystemType.BuffApply,
@@ -59,7 +61,7 @@ ComponentSystemType[] golden =
     ComponentSystemType.StatusEffectBehavior,
     ComponentSystemType.StatusEffectPeriodic,
     ComponentSystemType.CooldownTick,
-    ComponentSystemType.MovementIntentApply,
+    ComponentSystemType.MovementIntentOwner,
     ComponentSystemType.SpatialSimulation,
 
     // Commit (14)
@@ -95,15 +97,15 @@ Check(
         : $"length declared={declared.Length} golden={golden.Length}");
 
 Check(
-    "ordered-keys-are-48-defined-and-distinct",
+    "ordered-keys-are-49-defined-and-distinct",
     declared.Length == EcsServerRegistrationOrder.Count &&
-    declared.Length == 48 &&
-    declared.Distinct().Count() == 48 &&
+    declared.Length == 49 &&
+    declared.Distinct().Count() == 49 &&
     declared.All(Enum.IsDefined),
     $"count={declared.Length} distinct={declared.Distinct().Count()}");
 
 // 每段必须是一段连续区间：段能表达执行序、屏障能落在段之间，都建立在这一条上。
-int[] expectedPerSegment = [7, 23, 14, 4];
+int[] expectedPerSegment = [7, 24, 14, 4];
 List<(int Segment, int Start, int Count)> runs = [];
 for (int segment = 0; segment < EcsServerRegistrationOrder.Segments.Count; segment++)
 {
@@ -220,10 +222,10 @@ DagLayerPlan<ComponentSystemType> layered = DagLayering.Lay(nodes, edges);
 
 Check(
     "compiled-baseline-is-frozen",
-    layered.WaveCount == 11 &&
-    compiledPlan.SegmentCount == 11 &&
-    compiledPlan.BarrierAfterSegmentIndex == 10 &&
-    edges.Count == 66,
+    layered.WaveCount == 9 &&
+    compiledPlan.SegmentCount == 9 &&
+    compiledPlan.BarrierAfterSegmentIndex == 8 &&
+    edges.Count == 65,
     $"waves={layered.WaveCount} segments={compiledPlan.SegmentCount} " +
     $"barrierAfter={compiledPlan.BarrierAfterSegmentIndex} edges={edges.Count}");
 
@@ -248,7 +250,7 @@ Check(
     $"writersBefore={writersBefore} readersAfter={readersAfter} " +
     $"diagnostics={compileDiagnostics.Count}");
 
-// 覆盖率门禁的输入也必须冻结：44/48 有声明，剩下 4 个是确实没有组件级读写的那 4 个。
+// 覆盖率门禁的输入也必须冻结：45/49 有声明，剩下 4 个是确实没有组件级读写的那 4 个。
 ComponentSystemType[] undeclared =
     [.. EcsServerRegistrationOrder.Declared.Where(k =>
     {
@@ -263,13 +265,13 @@ Check(
     undeclared.Contains(ComponentSystemType.NetworkNpcProjection) &&
     undeclared.Contains(ComponentSystemType.NetworkWorldProjection) &&
     undeclared.Contains(ComponentSystemType.CommunicationOutboundProjection) &&
-    EcsServerRegistrationOrder.DataFlow.Count == 48,
+    EcsServerRegistrationOrder.DataFlow.Count == 49,
     $"undeclared={string.Join(",", undeclared)} entries={EcsServerRegistrationOrder.DataFlow.Count}");
 
 Console.WriteLine();
 Console.WriteLine(
     failures == 0
-        ? "PASS: the 48-key execution order is frozen, distinct, and grouped into four " +
+        ? "PASS: the 49-key execution order is frozen, distinct, and grouped into four " +
           "contiguous segments with the barrier after the third; the compiled baseline and its " +
           "declaration coverage are frozen too."
         : $"FAIL: {failures} check(s) failed.");

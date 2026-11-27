@@ -7,6 +7,7 @@ using Terraria.Share.Entities;
 using Terraria.Share.Liquid;
 using Terraria.Share.Movement;
 using Terraria.Share.Relationships;
+using Terraria.Scheduling;
 using MovementVelocityComponent = Terraria.Share.Movement.VelocityComponent;
 
 namespace Terraria.Share.Physics;
@@ -59,6 +60,7 @@ public sealed class SpatialSimulationCoordinatorSystem : BaseSystem<ArchWorld, E
   {
     long tick = context.Tick;
     float deltaTime = context.DeltaTime;
+    EcsServerTickContext currentContext = context;
     SpatialWorldRevision revision = _spatialWorld.Revision;
     SpatialFrame frame = new SpatialFrame(tick, revision, _spatialWorld);
     // 瓦片接触队列可选：没有它的世界照样跑空间推进，只是没人订阅接触事实。
@@ -82,7 +84,7 @@ public sealed class SpatialSimulationCoordinatorSystem : BaseSystem<ArchWorld, E
               !World.TryGet(entity, out GravityStateComponent gravity) ||
               !World.TryGet(entity, out TileCollisionCapabilityComponent tileCollision) ||
               !World.TryGet(entity, out LiquidInteractionCapabilityComponent liquidInteraction) ||
-              !World.TryGet(entity, out MovementIntent intent))
+              !TryReadMovementIntent(in currentContext, entity, out MovementIntent intent))
           {
             return;
           }
@@ -143,5 +145,18 @@ public sealed class SpatialSimulationCoordinatorSystem : BaseSystem<ArchWorld, E
             currentLiquid = commit.LiquidContact;
           }
         });
+  }
+
+  private bool TryReadMovementIntent(
+      in EcsServerTickContext context,
+      ArchEntity entity,
+      out MovementIntent intent)
+  {
+    if (context.HasRuntimeAccess)
+    {
+      return context.AccessFrame.TryRead(entity, out intent);
+    }
+
+    return World.TryGet(entity, out intent);
   }
 }

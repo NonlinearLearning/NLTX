@@ -23,7 +23,8 @@ Player 在 NSSLC 中是由组件组合表达的实体能力集合，不是一个
   受击免疫窗口由共享 `ImmunityWindowComponent` 保存；
 - 无敌帧、受击免疫、闪避冷却和护盾消耗属于共享 Combat 状态：窗口按 6 个伤害通道分槽，
   NPC 侧另按攻击者分槽（`AttackerImmunityComponent`）；
-- MovementIntent 由宿主提交，空间写入由 `SpatialSimulationCoordinatorSystem` 完成。
+- MovementIntent 由 `IMovementAccess` 提交并由 Movement owner 裁决，空间写入由
+  `SpatialSimulationCoordinatorSystem` 完成。
 
 ## 系统边界
 

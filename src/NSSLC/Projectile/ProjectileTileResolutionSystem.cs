@@ -23,7 +23,7 @@ namespace Terraria.Unshared.Projectiles;
 /// 照做，反弹完才消失）。这两种内容行为在原版里是两套写法，不是一个开关。
 /// </para>
 /// <para>
-/// 速度反射走 <see cref="MovementIntentRequest" />，不直接写 <see cref="VelocityComponent" />：
+/// 速度反射走 <see cref="MovementAccess" />，不直接写 <see cref="VelocityComponent" />：
 /// 直写会让"谁有权改速度"多出一个所有者。但意图只是<b>期望速度</b>，
 /// <c>SpatialSimulationSystem</c> 还要用 <c>MoveTowards(current, desired, acceleration*dt)</c>
 /// 去逼近，而投射物的加速度恒为 0——所以本系统在入队意图的同时把当前速度也写成反射后的值，
@@ -70,8 +70,10 @@ public sealed class ProjectileTileResolutionSystem : BaseSystem<ArchWorld, EcsSe
 
     IReadOnlyList<TileContactFact> facts = queue.Drain();
     ProjectileTerminationQueueComponent terminations = ProjectileTerminationQueue.Require(World);
-    MovementIntentRequestQueueComponent movementIntents =
-        MovementIntentRequestQueue.Require(World);
+    MovementAccess movement = MovementRuntimeAccess.For(
+        in context,
+        new Terraria.Scheduling.NodeId("projectile.tile-resolution"),
+        stableNodeOrder: 40);
 
     for (int index = 0; index < facts.Count; index++)
     {
@@ -133,12 +135,15 @@ public sealed class ProjectileTileResolutionSystem : BaseSystem<ArchWorld, EcsSe
         World.Get<VelocityComponent>(entity) = new VelocityComponent(reflected);
       }
 
-      movementIntents.Enqueue(new MovementIntentRequest(
-          fact.Entity,
-          new MovementIntent(
-              reflected,
-              tick,
-              source: MovementIntentSource.ExternalForce)));
+      if (_resolver.TryResolve(fact.Entity, out ArchEntity movementEntity) &&
+          movementEntity != ArchEntity.Null)
+      {
+        MovementIntent intent = new(
+            reflected,
+            tick,
+            source: MovementIntentSource.ExternalForce);
+        _ = movement.Write(movementEntity, in intent);
+      }
 
       if (policy.MaximumBounces > 0)
       {

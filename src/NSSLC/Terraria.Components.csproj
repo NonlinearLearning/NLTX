@@ -17,7 +17,6 @@
     <Compile Include="Share/Combat/**/*.cs" />
     <Compile Include="Share/Emission/**/*.cs" />
     <Compile Include="Share/Entity/**/*.cs" />
-    <Compile Include="Share/Scheduling/**/*.cs" />
     <Compile Include="Share/Inventory/**/*.cs" />
     <Compile Include="Share/Item/**/*.cs" />
     <Compile Include="Share/Physics/**/*.cs" />

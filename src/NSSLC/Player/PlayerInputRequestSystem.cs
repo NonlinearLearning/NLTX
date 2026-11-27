@@ -5,7 +5,9 @@ using ArchEntity = Arch.Core.Entity;
 using Terraria.Share.Entities;
 using Terraria.Share.Inventory;
 using Terraria.Share.Items;
+using Terraria.Share.Movement;
 using Terraria.Share.Relationships;
+using Terraria.Scheduling;
 
 namespace Terraria.Unshared.Player;
 
@@ -35,13 +37,21 @@ public sealed class PlayerInputRequestSystem : BaseSystem<ArchWorld, EcsServerTi
     // 在查询之外解析队列实体：Require 内部本身要跑一次查询。
     PlayerInputRequestQueueComponent queue = PlayerInputRequestQueue.Require(World);
     IReadOnlyList<PlayerInputRequest> pending = queue.Drain();
+    MovementAccess? movement = null;
+    if (pending.Count > 0)
+    {
+      movement = MovementRuntimeAccess.For(
+          in context,
+          new NodeId("player.input.apply"),
+          stableNodeOrder: 10);
+    }
     for (int index = 0; index < pending.Count; index++)
     {
-      Apply(pending[index]);
+      Apply(pending[index], movement);
     }
   }
 
-  private void Apply(in PlayerInputRequest request)
+  private void Apply(in PlayerInputRequest request, MovementAccess? movement)
   {
     if (!_resolver.TryResolve(request.Player, out ArchEntity player) ||
         player == ArchEntity.Null || !World.IsAlive(player))
@@ -55,6 +65,11 @@ public sealed class PlayerInputRequestSystem : BaseSystem<ArchWorld, EcsServerTi
         if (World.Has<LocationComponent>(player))
         {
           World.Get<LocationComponent>(player).Coordinates = request.Position;
+        }
+
+        if (request.Movement is MovementIntent intent && World.Has<MovementIntent>(player))
+        {
+          _ = movement?.Write(player, in intent);
         }
 
         break;

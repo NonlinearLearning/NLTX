@@ -9,7 +9,7 @@ namespace Terraria.Unshared.Projectiles;
 /// <summary>
 /// Computes a homing velocity request from detached inputs. It never writes ECS state.
 /// </summary>
-public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileAiIntent>
+public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileMovementIntent>
 {
   private readonly ProjectileBehaviorProfile _profile;
 
@@ -29,7 +29,7 @@ public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileAiIntent>
   protected override void CalculateCore(
       AiSnapshot snapshot,
       float deltaTime,
-      AiOutput<ProjectileAiIntent> output)
+      AiOutput<ProjectileMovementIntent> output)
   {
     if (!float.IsFinite(deltaTime) || deltaTime < 0f)
     {
@@ -43,7 +43,7 @@ public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileAiIntent>
     ProjectileTargetFact target = snapshot.Get<ProjectileTargetFact>();
     if (!capability.Enabled || !target.IsUsable)
     {
-      output.Emit(ProjectileAiIntent.Maintain(velocity.LinearVelocity));
+      output.Emit(ProjectileMovementIntent.Maintain(velocity.LinearVelocity));
       return;
     }
 
@@ -53,7 +53,7 @@ public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileAiIntent>
         : capability.Range * capability.Range;
     if (rangeSquared > 0f && offset.LengthSquared() > rangeSquared)
     {
-      output.Emit(ProjectileAiIntent.Maintain(velocity.LinearVelocity));
+      output.Emit(ProjectileMovementIntent.Maintain(velocity.LinearVelocity));
       return;
     }
 
@@ -74,14 +74,12 @@ public sealed class ProjectileHomingAiBehavior : AiBehavior<ProjectileAiIntent>
       nextVelocity = Vector2.Normalize(nextVelocity) * speed;
     }
 
-    output.Emit(new ProjectileAiIntent(
-        ProjectileAiIntentKind.AdjustVelocity, nextVelocity, target.Revision));
+    output.Emit(new ProjectileMovementIntent(nextVelocity));
   }
 
-  protected override void StopCore(AiOutput<ProjectileAiIntent> output)
+  protected override void StopCore(AiOutput<ProjectileMovementIntent> output)
   {
-    output.Emit(new ProjectileAiIntent(
-        ProjectileAiIntentKind.MaintainVelocity, Vector2.Zero));
+    output.Emit(new ProjectileMovementIntent(Vector2.Zero));
   }
 
   private static void ValidateRequirements(AiRequirements requirements)

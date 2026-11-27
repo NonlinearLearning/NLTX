@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using Terraria.Share.Ai;
 
 namespace Terraria.Unshared.Npc;
@@ -54,27 +53,16 @@ public sealed class GuideAiBehavior : AiBehavior<NpcAiIntent>
       _direction = -_direction;
     }
     _blockedLastTick = blocked;
-    Vector2 desired = _walking
-        ? new Vector2(_direction * SimulationTicksPerSecond, 0f)
-        : Vector2.Zero;
     output.Emit(new NpcAiIntent(
         NpcAiIntentKind.SetBehaviorState,
         phase,
-        desiredVelocity: desired,
-        jumpRequested: jumpRequested,
-        stateSlot0: _direction,
-        stateSlot1: _modeTime));
-    output.Emit(new NpcAiIntent(
-        NpcAiIntentKind.Move,
-        phase,
-        desiredVelocity: desired,
-        jumpRequested: jumpRequested,
+        actionPhase: jumpRequested ? 2 : 0,
         stateSlot0: _direction,
         stateSlot1: _modeTime));
   }
 
   protected override void StopCore(AiOutput<NpcAiIntent> output)
   {
-    output.Emit(new NpcAiIntent(NpcAiIntentKind.StopMovement));
+    output.Emit(new NpcAiIntent(NpcAiIntentKind.SetBehaviorState));
   }
 }

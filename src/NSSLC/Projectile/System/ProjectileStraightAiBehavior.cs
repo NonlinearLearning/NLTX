@@ -7,7 +7,7 @@ using Terraria.Share.Movement;
 namespace Terraria.Unshared.Projectiles;
 
 /// <summary>Emits the current velocity as a deterministic straight-flight request.</summary>
-public sealed class ProjectileStraightAiBehavior : AiBehavior<ProjectileAiIntent>
+public sealed class ProjectileStraightAiBehavior : AiBehavior<ProjectileMovementIntent>
 {
   public ProjectileStraightAiBehavior()
       : base(CreateRequirements())
@@ -17,7 +17,7 @@ public sealed class ProjectileStraightAiBehavior : AiBehavior<ProjectileAiIntent
   protected override void CalculateCore(
       AiSnapshot snapshot,
       float deltaTime,
-      AiOutput<ProjectileAiIntent> output)
+      AiOutput<ProjectileMovementIntent> output)
   {
     if (!float.IsFinite(deltaTime) || deltaTime < 0f)
     {
@@ -25,13 +25,12 @@ public sealed class ProjectileStraightAiBehavior : AiBehavior<ProjectileAiIntent
     }
 
     VelocityComponent velocity = snapshot.Get<VelocityComponent>();
-    output.Emit(ProjectileAiIntent.Maintain(velocity.LinearVelocity));
+    output.Emit(ProjectileMovementIntent.Maintain(velocity.LinearVelocity));
   }
 
-  protected override void StopCore(AiOutput<ProjectileAiIntent> output)
+  protected override void StopCore(AiOutput<ProjectileMovementIntent> output)
   {
-    output.Emit(new ProjectileAiIntent(
-        ProjectileAiIntentKind.MaintainVelocity, Vector2.Zero));
+    output.Emit(new ProjectileMovementIntent(Vector2.Zero));
   }
 
   private static AiRequirements CreateRequirements()

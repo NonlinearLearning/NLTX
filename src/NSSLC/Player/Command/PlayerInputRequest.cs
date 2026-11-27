@@ -1,5 +1,6 @@
 using System.Numerics;
 using Terraria.Share.Relationships;
+using Terraria.Share.Movement;
 
 namespace Terraria.Unshared.Player;
 
@@ -16,4 +17,5 @@ public readonly record struct PlayerInputRequest(
     int Slot = 0,
     int ItemType = 0,
     int Stack = 0,
-    byte Prefix = 0);
+    byte Prefix = 0,
+    MovementIntent? Movement = null);

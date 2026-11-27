@@ -45,8 +45,8 @@ public enum ComponentSystemType : byte
   CombatProjectileEmissionDrain = 5,
   /// <summary><c>combat.projectile.target-acquisition</c></summary>
   CombatProjectileTargetAcquisition = 6,
-  /// <summary><c>combat.projectile.ai-adapter</c></summary>
-  CombatProjectileAiAdapter = 7,
+  /// <summary><c>combat.projectile.ai-movement</c></summary>
+  CombatProjectileAiMovement = 7,
   /// <summary><c>combat.physics.contact-capture</c></summary>
   CombatPhysicsContactCapture = 8,
   /// <summary><c>combat.projectile.lifetime</c></summary>
@@ -132,11 +132,14 @@ public enum ComponentSystemType : byte
   /// <summary><c>movement.gravity.tick</c></summary>
   GravityTick = 44,
   /// <summary><c>movement.intent.apply</c></summary>
-  MovementIntentApply = 45,
+  MovementIntentOwner = 45,
   /// <summary><c>movement.spatial.simulation</c></summary>
   SpatialSimulation = 46,
 
   // ---- Npc ----
   /// <summary><c>npc.ai.intent</c></summary>
   NpcAiIntent = 47,
+
+  /// <summary><c>npc.movement.intent</c></summary>
+  NpcMovementIntent = 49,
 }
