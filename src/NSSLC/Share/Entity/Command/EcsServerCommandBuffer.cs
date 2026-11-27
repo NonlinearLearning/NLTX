@@ -88,6 +88,16 @@ public sealed class EcsServerCommandBuffer : IDisposable
 
   public bool IsPlayedBack => _playedBack;
 
+  /// <summary>
+  /// Gets how many times <see cref="Playback"/> was called on this buffer.
+  /// </summary>
+  /// <remarks>
+  /// The tick contract allows exactly one call: the barrier. The counter also counts a call that
+  /// failed because the buffer had already been played back, so a second attempt is visible in a
+  /// diagnostic instead of only as an exception nobody counted.
+  /// </remarks>
+  public int PlaybackCount { get; private set; }
+
   public bool IsPlaybackFailed => _playbackFailed;
 
   public bool IsDisposed => _disposed;
@@ -154,6 +164,7 @@ public sealed class EcsServerCommandBuffer : IDisposable
 
   public void Playback(ArchWorld world)
   {
+    PlaybackCount++;
     EnsureWritable();
     ArgumentNullException.ThrowIfNull(world);
     EnsurePlaybackWorld(world);

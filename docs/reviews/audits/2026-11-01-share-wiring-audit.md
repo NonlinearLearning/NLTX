@@ -137,7 +137,7 @@ real-composition | attr=1 buff=1 gravity=1 spatial=1
 
 受影响的活文档已同步：`Share/README.md`、`Share/Physics/README.md`、
 `Share/Physics/Movement/README.md`、`docs/reviews/audits/2026-10-31-physics-classification-index.md`。
-`docs/architecture/`、`docs/component-decomposition/`、`docs/cr/` 下的 dated 文档是历史记录，
+`docs/architecture/`、已移除的初期组件拆分目录、`docs/cr/` 下的 dated 文档是历史记录，
 不改写。
 
 ## 5. 判据修正：零引用不等于死代码

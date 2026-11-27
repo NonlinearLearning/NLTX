@@ -9,7 +9,9 @@
 [ECS 协作规则与调度声明设计](../architecture/2026-11-24-ecs-coordination-rules-design.md)、
 [AI 核心说明](../../src/NSSLC/Share/AI/README.md)、
 [Entity 定义与组件协作](../../src/NSSLC/Share/Entity/README.md)、
-[NPC AI 系统重新设计](../system-decomposition/2026-10-05-npc-ai-system-redesign.md)
+NPC AI 早期系统拆分设计已随初期服务器拆分文档移除；历史摘要见
+[初期 System 执行历史](../cr/history/2026-11-27-system-execution-history.md)，删除范围见
+[初期拆分文档移除 CR](../cr/CR-2026-11-27-remove-initial-server-decomposition.md)
 **适用约束**：
 [ECS 系统输入边界约束](../../Context/项目约束/ECS系统输入边界约束.md)、
 [ECS 文件组织设计约束](../../Context/架构约束/ECS文件组织设计约束.md)、

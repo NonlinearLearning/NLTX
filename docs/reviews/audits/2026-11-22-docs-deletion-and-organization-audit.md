@@ -8,6 +8,10 @@
 证据入口：目录枚举、MD5 比对、相对链接可达性检查、`document-manifest.tsv` 覆盖比对
 canonical 路径：`docs/reviews/audits/2026-11-22-docs-deletion-and-organization-audit.md`
 
+> **后续覆盖（2026-11-27）**：本审计关于保留初期 `component-decomposition/` 与
+> `system-decomposition/` 的建议已由 [初期拆分文档移除 CR](../../cr/CR-2026-11-27-remove-initial-server-decomposition.md)
+> 覆盖；删除范围、历史摘要和迁移账本替换结果以该 CR 为准。
+
 ## 0. 结论
 
 `docs/` 共 **604 个文件、40.3 MB**，其中 Markdown 592 个。逐项核对后：
@@ -24,6 +28,9 @@ canonical 路径：`docs/reviews/audits/2026-11-22-docs-deletion-and-organizatio
 > 583 个文件 / 571 个 Markdown / 40.2 MB；manifest 571 行与磁盘一一对应；文档到文档失效
 > 链接 12 处降至 10 处（均为 checkout 外部依赖）。下文保留审计当时的原始数字，不再回改，
 > 作为判定依据的存档。
+
+> **后续删除（2026-11-27）**：用户确认这些材料仅服务于服务器初期拆分，已按
+> [CR-2026-11-27](../../cr/CR-2026-11-27-remove-initial-server-decomposition.md) 删除两类拆分目录、对应计划目录和初期分区 CR；本审计中“建议保留归档”的结论被该 CR 覆盖。
 >
 > **索引层移除（同日稍后）**：用户随后要求"去掉整个文档的索引"，`docs/README.md`、
 > `document-architecture.md`、`document-inventory.md`、`document-manifest.tsv`、
@@ -173,7 +180,7 @@ Git 状态：HEAD 跟踪 596 个文件，工作树 604 个；7 个 2026-11 计�
 
 ## 6. 不建议做的事
 
-- 不要按"旧"或"看起来重复"批量删 `component-decomposition/` 与 `system-decomposition/`：它们是分级与拆分的原始证据，删掉后 `document-manifest.tsv` 里的引用和 CR 的授权依据会一起断。
+- 本节“不要批量删除”的建议属于 2026-11-22 当时的审计结论；2026-11-27 用户已明确授权移除，现以 CR-2026-11-27 为准。
 - 不要按日期清理 `plans/`：2026-09 的计划虽然不再执行，但仍是 2026-10 之后每次范围变更的上游依据。
 - 不要把 `docs/` 整体移出仓库"瘦身"：40 MB 对一个含 2,232 个受保护基础设施文件的仓库不构成负担，而历史证据一旦离开工作树就失去可检索性。
 

@@ -146,7 +146,7 @@ Overall         █████░░░░░  5.0  B   设计和工程治理�
   - File: `docs/migration/ledgers/Version4-member-migration-map.json:1-20` and ledger aggregates
   - Function / Module: `decisions` / `verificationStatus` / `workItems`
   - Relevant behavior: 506 条 decision；430 条 `deferred`、76 条 `migrated`；506 条 `verificationStatus` 全部为 `not-run`；64 条 work item 全为 `ready`。
-  - File: `docs/component-decomposition/review-round-2/2026-09-13-version4-组件实现情况审计报告.md:232-236`
+  - File: initial component decomposition audit (removed; see `docs/cr/CR-2026-11-27-remove-initial-server-decomposition.md`):232-236
   - Function / Module: 第二轮账本审计摘要
   - Relevant behavior: 明确记录 `migrated / verified = 76 / 0`，并说明 audit 只证明账本结构一致，不证明行为。
 - Problem: 当前状态机把结构处置、源码存在和运行时行为验证分成了不同字段，但项目推进信号仍容易被 `migrated` 数量主导。没有至少一条稳定的端到端 verified 垂直切片，无法判断旧行为是否被新系统保留。
@@ -256,7 +256,7 @@ Overall         █████░░░░░  5.0  B   设计和工程治理�
 - Status: Confirmed
 - Affected area: migration reports, ledger summaries, partition execution records
 - Evidence:
-  - File: `docs/component-decomposition/review-round-2/2026-09-13-version4-组件实现情况审计报告.md:146-149,159-178,232-236`
+  - File: initial component decomposition audit (removed; see `docs/cr/CR-2026-11-27-remove-initial-server-decomposition.md`):146-149,159-178,232-236
   - Function / Module: second-round audit and ledger summary
   - Relevant behavior: 记录多个 partition 的 `completed`、`in-progress`、`failed`、`partial`、`not-run` 之间的字段或文档冲突，同时 ledger aggregate 为 506 条 `not-run`。
 - Problem: 历史执行记录、组件实现状态和统一账本有不同时间点或不同口径，阅读者需要人工判断哪一个字段代表当前事实。

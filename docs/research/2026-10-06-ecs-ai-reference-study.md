@@ -6,7 +6,8 @@
 状态：active  
 复核日期：2026-10-06（Asia/Shanghai）  
 范围：C:/Users/shan/Downloads/ECS 下四个项目的 AI 入口、实例状态、执行与生命周期  
-关联设计：[完整 NPC AI 设计](../system-decomposition/2026-10-05-npc-ai-system-redesign.md)  
+关联设计：NPC AI 早期系统拆分设计已移除；历史摘要见
+[初期 System 执行历史](../cr/history/2026-11-27-system-execution-history.md)。
 canonical 路径：docs/research/2026-10-06-ecs-ai-reference-study.md
 
 最适合 NLTX 借鉴的是 **共享行为定义、每实例执行状态、行为选择与能力执行分工**。
@@ -191,7 +192,7 @@ flowchart TD
 
 ## 7. 调度、验证与缺口
 
-参考架构不能覆盖原版调度契约。继续以[完整 NPC AI 设计第 6 节](../system-decomposition/2026-10-05-npc-ai-system-redesign.md#6-更新顺序与同-tick-可见性)
+参考架构不能覆盖原版调度契约。原完整 NPC AI 设计已随初期服务器拆分文档移除，相关历史保留在[初期 System 执行历史](../cr/history/2026-11-27-system-execution-history.md)
 为基线：实时槽位串行遍历，一个 NPC 完成其更新后再读下一槽位；生成到后续槽位的实体
 可能同 tick 更新，父 AI 在生成返回后立即读写子状态。不同 System 的职责拆分不强制
 更改这些可见时点。SS14 的预算游标、Veloren 的并行和远处跳 tick 不纳入原版兼容路径。

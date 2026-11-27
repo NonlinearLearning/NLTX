@@ -120,28 +120,6 @@ public sealed class NpcAiBehaviorDeclaration
   }
 }
 
-/// <summary>One derived schedule edge: <see cref="BeforeKey"/> must run before <see cref="AfterKey"/>.</summary>
-public readonly record struct NpcAiOrderingEdge
-{
-  public NpcAiOrderingEdge(string beforeKey, string afterKey)
-  {
-    BeforeKey = EcsCoordinationRule.RequireKey(beforeKey, nameof(beforeKey));
-    AfterKey = EcsCoordinationRule.RequireKey(afterKey, nameof(afterKey));
-    if (beforeKey == afterKey)
-    {
-      throw new ArgumentException(
-          "An AI ordering edge cannot name the same registration on both sides.",
-          nameof(afterKey));
-    }
-  }
-
-  /// <summary>The earlier registration key.</summary>
-  public string BeforeKey { get; }
-
-  /// <summary>The later registration key.</summary>
-  public string AfterKey { get; }
-}
-
 /// <summary>
 /// Composition-root catalog of NPC AI behaviors. It carries both halves of one declaration: how the
 /// runtime is built, and what it is allowed to emit.
@@ -185,6 +163,60 @@ public sealed class NpcAiCatalog
   }
 
   /// <summary>
+  /// Rejects a declaration set in which the same registration would have to run both before and
+  /// after one anchor.
+  /// </summary>
+  /// <remarks>
+  /// Anchors are only meaningful relative to the registration that carries them, so the check runs
+  /// on the resolved keys rather than on the anchor lists: two behaviors with opposite anchors are
+  /// fine as long as they land on different registrations.
+  /// <para>
+  /// 这里不投影边或规则。顺序由组合根按注册声明序决定；本方法只回答「这份声明本身自洽吗」。
+  /// </para>
+  /// </remarks>
+  public void EnsureConsistent(AiAnchorBindings bindings, string aiRegistrationKey)
+  {
+    ArgumentNullException.ThrowIfNull(bindings);
+    ArgumentNullException.ThrowIfNull(aiRegistrationKey);
+
+    HashSet<string> afterKeys = new(StringComparer.Ordinal);
+    HashSet<string> beforeKeys = new(StringComparer.Ordinal);
+    List<string> conflicts = [];
+
+    foreach (NpcAiBehaviorDeclaration declaration in _ordered)
+    {
+      foreach (AiAnchor anchor in declaration.After)
+      {
+        string key = bindings.KeyOf(anchor);
+        if (beforeKeys.Contains(key) && !conflicts.Contains(key))
+        {
+          conflicts.Add(key);
+        }
+
+        afterKeys.Add(key);
+      }
+
+      foreach (AiAnchor anchor in declaration.Before)
+      {
+        string key = bindings.KeyOf(anchor);
+        if (afterKeys.Contains(key) && !conflicts.Contains(key))
+        {
+          conflicts.Add(key);
+        }
+
+        beforeKeys.Add(key);
+      }
+    }
+
+    if (conflicts.Count != 0)
+    {
+      throw new InvalidOperationException(
+          $"'{aiRegistrationKey}' is declared both after and before: " +
+          string.Join(", ", conflicts) + ". A schedule cannot satisfy both.");
+    }
+  }
+
+  /// <summary>
   /// Every component any declared behavior commits to, in declaration order. This is the whole
   /// write set of the NPC AI domain, derived from the commit table rather than restated.
   /// </summary>
@@ -203,101 +235,6 @@ public sealed class NpcAiCatalog
     }
 
     return targets.AsReadOnly();
-  }
-
-  /// <summary>
-  /// Rejects a declaration set in which one registration is required to run both before and after
-  /// the same key: with a single AI registration, per-declaration anchor checks cannot see that
-  /// conflict, but the schedule would be unsatisfiable.
-  /// </summary>
-  /// <remarks>
-  /// Anchors are only meaningful relative to the registration that carries them, so this check is
-  /// deliberately expressed on the generated edges rather than on the anchor lists: two behaviors
-  /// with contradictory anchors are fine as long as they land on different registrations.
-  /// </remarks>
-  public void EnsureConsistent(AiAnchorBindings bindings, string aiRegistrationKey)
-  {
-    ArgumentNullException.ThrowIfNull(bindings);
-    IReadOnlyList<NpcAiOrderingEdge> edges = Edges(bindings, aiRegistrationKey);
-    foreach (NpcAiOrderingEdge forward in edges)
-    {
-      foreach (NpcAiOrderingEdge backward in edges)
-      {
-        if (string.Equals(forward.BeforeKey, backward.AfterKey, StringComparison.Ordinal) &&
-            string.Equals(forward.AfterKey, backward.BeforeKey, StringComparison.Ordinal))
-        {
-          throw new InvalidOperationException(
-              $"AI declarations require {forward.BeforeKey} both before and after " +
-              $"{forward.AfterKey}; the schedule cannot satisfy both.");
-        }
-      }
-    }
-  }
-
-  /// <summary>
-  /// The schedule edges the declarations imply, resolved through the host binding table.
-  /// </summary>
-  /// <remarks>
-  /// Edges are derived, never typed by hand: a declaration names capability roles, this method
-  /// resolves them to the keys the host actually registered. Guide and Slime share one
-  /// registration, so their identical anchors collapse into one edge instead of producing the same
-  /// constraint twice.
-  /// </remarks>
-  public IReadOnlyList<NpcAiOrderingEdge> Edges(AiAnchorBindings bindings, string aiRegistrationKey)
-  {
-    ArgumentNullException.ThrowIfNull(bindings);
-    if (string.IsNullOrWhiteSpace(aiRegistrationKey) || aiRegistrationKey != aiRegistrationKey.Trim())
-    {
-      throw new ArgumentException(
-          "The AI registration key is required to generate ordering edges.",
-          nameof(aiRegistrationKey));
-    }
-
-    List<NpcAiOrderingEdge> edges = [];
-    HashSet<(string, string)> emitted = [];
-    foreach (NpcAiBehaviorDeclaration declaration in _ordered)
-    {
-      foreach (AiAnchor anchor in declaration.After)
-      {
-        Add(edges, emitted, bindings.KeyOf(anchor), aiRegistrationKey);
-      }
-
-      foreach (AiAnchor anchor in declaration.Before)
-      {
-        Add(edges, emitted, aiRegistrationKey, bindings.KeyOf(anchor));
-      }
-    }
-
-    return edges.AsReadOnly();
-  }
-
-  /// <summary>
-  /// Projects <see cref="Edges"/> into the same rule shape the declarative rule file uses, so the
-  /// generated contract and the hand-written one are validated by one mechanism.
-  /// </summary>
-  public IReadOnlyList<EcsCoordinationRule> OrderingRules(
-      AiAnchorBindings bindings,
-      string aiRegistrationKey)
-  {
-    List<EcsCoordinationRule> rules = [];
-    foreach (NpcAiOrderingEdge edge in Edges(bindings, aiRegistrationKey))
-    {
-      rules.Add(EcsCoordinationRule.Before(edge.BeforeKey, edge.AfterKey));
-    }
-
-    return rules.AsReadOnly();
-  }
-
-  private static void Add(
-      List<NpcAiOrderingEdge> edges,
-      HashSet<(string, string)> emitted,
-      string beforeKey,
-      string afterKey)
-  {
-    if (emitted.Add((beforeKey, afterKey)))
-    {
-      edges.Add(new NpcAiOrderingEdge(beforeKey, afterKey));
-    }
   }
 
   /// <summary>Every intent kind any declared behavior may emit, in declaration order.</summary>

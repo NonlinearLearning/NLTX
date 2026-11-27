@@ -35,12 +35,12 @@
 
 | 方向 | 当前状态 | 证据和边界 |
 | --- | --- | --- |
-| 世界环境/天气组件 | 部分组件已保存；System、Query、Command、Adapter、Projection、注册、网络、持久化和行为等价工作仍未完成 | 第二轮 P02 执行记录 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\non-authoritative\2026-09-11-version4-non-authoritative-P02-world-environment-events-component-execution.md:10-14,56-72` 将状态写为 `proposed`、`src2-only Component implementation checkpoint`、`verificationStatus: partial`；这是历史文档记录，不是本次验证 |
-| `AmbientWindStateComponent` | 已有 `src2` 组件文件，但它表达的是天气风速、目标速度和两个风计时器，不等同于 `AmbientWindSystem._updatesCounter` | `D:\TRbackup\NLTX\src2\WorldSession\Calendar\AmbientWindStateComponent.cs:5-41`；P02 对 `_updatesCounter` 另行提出 `AmbientWindWorkBuffer.UpdateCounter`，见 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\non-authoritative\2026-09-11-version4-non-authoritative-P02-world-environment-events-component-design.md:1019-1034` |
-| `AmbientWindSystem` 拆分 | 已被既有报告覆盖，尚无生产运行时迁移 | 第一轮 `D:\TRbackup\NLTX\docs\component-decomposition\baseline\Version4权威游戏模拟系统拆分设计报告.md:4927-4947` 已提出资格 Query、工作区 Query、生成 Query、节拍 System 和 Projection；第二轮 P02 execution `:1223-1257,2038-2069` 仍把这些非 Component 边界列为 proposed |
-| Chat/Console/ChatCommand | 已审查并归入外部输入适配，不升格为独立一级 System | `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\2026-09-07-version4-second-round-review-merged.md:904-915`；当前状态是已有审查结论，不是 rejected 运行时实现 |
+| 世界环境/天气组件 | 部分组件已保存；System、Query、Command、Adapter、Projection、注册、网络、持久化和行为等价工作仍未完成 | 第二轮 P02 执行记录 `初期服务器拆分记录（2026-11-27 已移除）` 将状态写为 `proposed`、`src2-only Component implementation checkpoint`、`verificationStatus: partial`；这是历史文档记录，不是本次验证 |
+| `AmbientWindStateComponent` | 已有 `src2` 组件文件，但它表达的是天气风速、目标速度和两个风计时器，不等同于 `AmbientWindSystem._updatesCounter` | `D:\TRbackup\NLTX\src2\WorldSession\Calendar\AmbientWindStateComponent.cs:5-41`；P02 对 `_updatesCounter` 另行提出 `AmbientWindWorkBuffer.UpdateCounter`，见 `初期服务器拆分记录（2026-11-27 已移除）` |
+| `AmbientWindSystem` 拆分 | 已被既有报告覆盖，尚无生产运行时迁移 | 第一轮 `初期服务器拆分记录（2026-11-27 已移除）` 已提出资格 Query、工作区 Query、生成 Query、节拍 System 和 Projection；第二轮 P02 execution `:1223-1257,2038-2069` 仍把这些非 Component 边界列为 proposed |
+| Chat/Console/ChatCommand | 已审查并归入外部输入适配，不升格为独立一级 System | `初期服务器拆分记录（2026-11-27 已移除）`；当前状态是已有审查结论，不是 rejected 运行时实现 |
 | Debug command protocol | 当时有 proposed 设计，非 Component 边界 deferred；历史 verifier 记录为失败 | P20 组件设计/执行资料已于 2026-10-02 从当前范围移除；此项仅作历史调研记录 |
-| Smart interaction | 只有注册和候选接口的 partial 边界，尚未证明实际扫描/选择生命周期 | `D:\TRbackup\NLTX\docs\component-decomposition\baseline\Version4权威游戏模拟系统拆分设计报告.md:4073-4143`；P08 字段记录为 proposed Query/buffer，不能当作已实现迁移 |
+| Smart interaction | 只有注册和候选接口的 partial 边界，尚未证明实际扫描/选择生命周期 | `初期服务器拆分记录（2026-11-27 已移除）`；P08 字段记录为 proposed Query/buffer，不能当作已实现迁移 |
 | Teleportation、Town、PressurePlate、Currency | 已有第一轮或第二轮方向覆盖，分别存在网络/TileEntity、NPC/存档/锁、全局数组/Tile/存档或交易/容器依赖 | 代表性证据见本报告第 8 节；这些方向不能因类名短或包含 `System`/`Manager` 就重新推荐 |
 
 本次没有把任何方向标为 `rejected`，因为现有材料通常记录为 `deferred`、`partial`、`proposed` 或“归入已有子系统”，而不是统一的 rejected 枚举。明确的实际结论是：**未完成的方向仍有 active work item 语义风险，但账本当前 `activeWorkItems=0`；既有报告中的 proposed/partial 不能写成已实现。**
@@ -113,7 +113,7 @@ Main._ambientWindSys = new AmbientWindSystem()
 | 线程和异步 | 未发现线程、Task、Timer 或异步入口 | `confirmed`，但线程亲和性由 Main 主循环约束，额外框架语义为 `unknown` |
 | 渲染/表现 | 类型语义和既有报告将其归为客户端环境表现调度；当前三个效果方法为空，没有确认实际 Dust/Gore/粒子消费者 | 归类为 `corroborated`；当前具体效果为 `unknown` |
 
-`D:\TRbackup\无任何删减通过编译\Terraria.GameContent\AmbientWindSystem.cs:40-187` 是完整参考补充。它可帮助识别未来需要验证的 Tile、随机和 Gore 边界，但不是当前 Version4 运行时证据。第一轮报告也明确说工作区、候选生成和表现仍为空，见 `D:\TRbackup\NLTX\docs\component-decomposition\baseline\Version4权威游戏模拟系统拆分设计报告.md:4935-4947`。
+`D:\TRbackup\无任何删减通过编译\Terraria.GameContent\AmbientWindSystem.cs:40-187` 是完整参考补充。它可帮助识别未来需要验证的 Tile、随机和 Gore 边界，但不是当前 Version4 运行时证据。第一轮报告也明确说工作区、候选生成和表现仍为空，见 `初期服务器拆分记录（2026-11-27 已移除）`。
 
 ### 4.4 生命周期和边界稳定性
 
@@ -128,7 +128,7 @@ Main._ambientWindSys = new AmbientWindSystem()
 ### 5.1 状态、组件和工作缓冲
 
 1. **第一最小批次不新增持久世界组件。** `_updatesCounter` 和候选 Tile 点是客户端短生命周期工作状态，不应写入世界存档或网络快照。
-2. 复用 P02 已提出的 `AmbientWindWorkBuffer` 概念，建议路径为 `src2/WorldSession/Environment/AmbientWind/AmbientWindWorkBuffer.cs`；它只保存 `UpdateCounter` 和瞬态 `CandidateSpots`，并由 `AmbientWindSystem` 独占清理/提交。该 proposed 映射见 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\non-authoritative\2026-09-11-version4-non-authoritative-P02-world-environment-events-component-design.md:1019-1034`。
+2. 复用 P02 已提出的 `AmbientWindWorkBuffer` 概念，建议路径为 `src2/WorldSession/Environment/AmbientWind/AmbientWindWorkBuffer.cs`；它只保存 `UpdateCounter` 和瞬态 `CandidateSpots`，并由 `AmbientWindSystem` 独占清理/提交。该 proposed 映射见 `初期服务器拆分记录（2026-11-27 已移除）`。
 3. 如果目标 ECS runtime 强制要求所有跨 tick 状态附着实体，才另行评估 `AmbientWindCadenceStateComponent`；它不得与 `AmbientWindWorkBuffer.UpdateCounter` 并存为两个真相源。该名称和注册键目前均为 `proposed`，不能直接当作已定义组件。
 4. 现有 `AmbientWindStateComponent`（`D:\TRbackup\NLTX\src2\WorldSession\Calendar\AmbientWindStateComponent.cs:5-41`）属于天气风速/目标/风计时器边界，不应拿来承载 `AmbientWindSystem._updatesCounter`，否则会产生第二个状态所有者。
 
@@ -247,7 +247,7 @@ Space Station 14 只用于确认成熟 ECS 的组织和测试边界，不作为 
 
 ### 8.1 `BackgroundChangeFlashInfo.UpdateFlashValues`：低风险但不选
 
-`D:\TRbackup\Version4\Terraria.GameContent\BackgroundChangeFlashInfo.cs:31-39` 每次把 `_flashPower` 按 `Clamp(value - 0.05f, 0f, 1f)` 衰减，`Main.cs:11333-11337` 每 tick 调用它。它比 AmbientWind 更确定性，但没有找到 `_flashPower` 的有效触发写者和消费者；`UpdateVariation` 仍为空。P02 已将其列为表现缓存，见 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\non-authoritative\2026-09-11-version4-non-authoritative-P02-world-environment-events-component-design.md:916-919`。因此它适合未来做小型 presentation System 骨架，不适合当前作为有价值的迁移起点。
+`D:\TRbackup\Version4\Terraria.GameContent\BackgroundChangeFlashInfo.cs:31-39` 每次把 `_flashPower` 按 `Clamp(value - 0.05f, 0f, 1f)` 衰减，`Main.cs:11333-11337` 每 tick 调用它。它比 AmbientWind 更确定性，但没有找到 `_flashPower` 的有效触发写者和消费者；`UpdateVariation` 仍为空。P02 已将其列为表现缓存，见 `初期服务器拆分记录（2026-11-27 已移除）`。因此它适合未来做小型 presentation System 骨架，不适合当前作为有价值的迁移起点。
 
 ### 8.2 `EmojiCommand`/普通 Chat command：排除为 Command 起点
 
@@ -263,13 +263,13 @@ Space Station 14 只用于确认成熟 ECS 的组织和测试边界，不作为 
 
 ### 8.5 `TeleportPylonsSystem` 和 `TownRoomManager`：排除为复杂跨域方向
 
-- `TeleportPylonsSystem` 在 `D:\TRbackup\Version4\Terraria.GameContent\TeleportPylonsSystem.cs:25-90` 扫描 `TileEntity.ByPosition`、交换当前/旧列表、计算差集并广播网络包，还在 `:82-90` 处理玩家加入；P01 已明确要求唯一 registry owner 和兼容 shadow 窗口，见 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\2026-09-11-version4-P01-liquid-wiring-spatial-death-teleport-component-execution.md:850-873`。
+- `TeleportPylonsSystem` 在 `D:\TRbackup\Version4\Terraria.GameContent\TeleportPylonsSystem.cs:25-90` 扫描 `TileEntity.ByPosition`、交换当前/旧列表、计算差集并广播网络包，还在 `:82-90` 处理玩家加入；P01 已明确要求唯一 registry owner 和兼容 shadow 窗口，见 `初期服务器拆分记录（2026-11-27 已移除）`。
 - `TownRoomManager` 在 `D:\TRbackup\Version4\Terraria.GameContent\TownRoomManager.cs:65-142` 写住房关系、使用 `EntityCreationLock`，并 Save/Load；`WorldGen.cs:4562-4576,4582-4606` 将它接入 NPC 房屋生成和驱逐。第一轮 NPC/Town 报告已把它作为世界级住房 registry，不能再以单个小 Manager 处理。
 
 ### 8.6 `PressurePlateHelper` 和 `ScreenObstruction`：排除为尚未闭合的表现/结构边界
 
 - `PressurePlateHelper` 的静态 `PressurePlatesPressed`、255 项 `PlayerLastPosition`、Tile 检查和存档边界见 `D:\TRbackup\Version4\Terraria.GameContent\PressurePlateHelper.cs:9-17,21-111`、`D:\TRbackup\Version4\Terraria.IO\WorldFile.cs:3450-3472`；其实际 `MoveInto/MoveAwayFrom/PokeLocation` 为空，无法证明提交行为。
-- `ScreenObstruction.Update` 虽然在 `D:\TRbackup\Version4\Terraria.GameContent.Events\ScreenObstruction.cs:6-43` 有确定性平滑写入，但依赖 `SceneMetrics.PerspectivePlayer` 和 `DangerousDungeonCurse`，且本次搜索没有找到直接调用者、reset 或 render consumer。P02 已将 caller/reset/render 标为 evidence gap，见 `D:\TRbackup\NLTX\docs\component-decomposition\review-round-2\non-authoritative\2026-09-11-version4-non-authoritative-P02-world-environment-events-component-design.md:528-555`。
+- `ScreenObstruction.Update` 虽然在 `D:\TRbackup\Version4\Terraria.GameContent.Events\ScreenObstruction.cs:6-43` 有确定性平滑写入，但依赖 `SceneMetrics.PerspectivePlayer` 和 `DangerousDungeonCurse`，且本次搜索没有找到直接调用者、reset 或 render consumer。P02 已将 caller/reset/render 标为 evidence gap，见 `初期服务器拆分记录（2026-11-27 已移除）`。
 
 ## 9. 未决问题和下一步
 

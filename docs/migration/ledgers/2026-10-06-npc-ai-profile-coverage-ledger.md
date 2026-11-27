@@ -5,9 +5,11 @@ Logical domain: npc-ai-complete
 Artifact type: ledger
 Status: active
 Canonical path: docs/migration/ledgers/2026-10-06-npc-ai-profile-coverage-ledger.md
-Design: [NPC AI system redesign](../../system-decomposition/2026-10-05-npc-ai-system-redesign.md)
-Execution plan: [NPC AI execution plan](../../plans/system-decomposition/2026-10-06-npc-ai-system-execution-plan.md)
-Source inventory: [128-style reference index](../../system-decomposition/2026-10-05-npc-ai-reference-index.md)
+Design: NPC AI 早期系统拆分设计已移除；历史摘要见
+[初期 System 执行历史](../../cr/history/2026-11-27-system-execution-history.md)。
+Execution plan: 初期执行计划已移除；删除范围见
+[初期拆分文档移除 CR](../../cr/CR-2026-11-27-remove-initial-server-decomposition.md)。
+Source inventory: 初期 128-style 目录已移除；本账本保留当时的覆盖事实。
 
 This ledger separates style entry inventory from concrete content profiles and from behavioral
 verification. It is generated from the canonical index rows; it does not claim that a style entry
@@ -35,7 +37,8 @@ launched. G3 subsequently invoked its actual `NPC.AI()` through an isolated refl
 matched its IL and sampled outputs to a build of the pinned-source copy. The read-only source root
 was preserved. The historical comparison report is
 `Build/diagnostics/NpcAiReferenceVerification/20261006T195702981Z/differential-report.json`, with
-`comparison-complete-with-differences`; see [G3 source differential](../../system-decomposition/2026-10-07-npc-ai-g3-reference-differential.md).
+`comparison-complete-with-differences`; the former G3 source differential is retained in the
+[initial System execution history](../../cr/history/2026-11-27-system-execution-history.md).
 
 ## State definitions
 
@@ -595,7 +598,8 @@ rules. The gate does not treat fallback behavior as completion.
 | Machine report | `Build/diagnostics/NpcAiCoverage/coverage-gate-report-root.json` | PASS; 125 indexed, 3 mapped style rows, all 128 open |
 | Build | normal project build | currently blocked by unrelated `WorldItemStateComponent` errors in `Terraria.Items`; the existing no-build verifier artifact was used for the focused run |
 
-The gate checkpoint is [NPC AI coverage and registration gate](../../system-decomposition/2026-10-07-npc-ai-coverage-gate.md).
+The gate checkpoint belonged to the removed initial System decomposition set; the retained history is
+[the initial System execution history](../../cr/history/2026-11-27-system-execution-history.md).
 Network authority, source golden, save/load, unload cleanup and deletion gates remain open.
 
 ### G2 source identity preflight and current coverage baseline (2026-10-07)
@@ -618,8 +622,9 @@ is claimed.
 | Current coverage verifier | `dotnet run --project Test/Terraria.NpcAi.CoverageVerification/Terraria.NpcAi.CoverageVerification.csproj --no-build --no-restore` | exit 0; 27 assertions; 124 indexed / 4 mapped / 0 implemented / 0 verified; 8 mapped profiles / 3 exact finite handlers / 8 open profiles; report `Build/diagnostics/NpcAiCoverage/coverage-gate-report.json` |
 
 Source-output differential remains `not-run`. Network authority/replication, save/load, unload cleanup,
-and old-implementation deletion gates remain open. See the [G2 checkpoint](../../system-decomposition/2026-10-07-npc-ai-coverage-gate.md#G2-source-identity-preflight)
-and [execution plan](../../plans/system-decomposition/2026-10-06-npc-ai-system-execution-plan.md#g2固定来源身份前置门禁2026-10-07) for the matching stage summary.
+and old-implementation deletion gates remain open. The matching stage summary is retained in the
+[initial System execution history](../../cr/history/2026-11-27-system-execution-history.md); the original
+G2 checkpoint and execution plan were removed with the initial decomposition set.
 
 ### Main-session current acceptance (2026-10-07)
 
@@ -653,7 +658,7 @@ profiles. A diagnostics fixture marking every ledger row verified/closed/passed 
 incomplete runtime registrations. Build exit 0, 0 warnings / 0 errors; inventory exit 0; completion
 and ledger-only-promotion fixture exits 2 (expected). Reports and exit-code records are under
 `Build/diagnostics/NpcAiRedesign/coverage-completion-20261007/`. See the
-[completion checkpoint](../../system-decomposition/2026-10-07-npc-ai-coverage-gate.md#g1-coverage-completion-gate-continuation-2026-10-07)
+[retained initial System execution history](../../cr/history/2026-11-27-system-execution-history.md)
 and [verifier usage](../../../Test/Terraria.NpcAi.CoverageVerification/README.md).
 
 ### Source differential and task owner continuation (2026-10-07)

@@ -15,9 +15,14 @@ namespace Terraria.Unshared.Chat;
 /// </summary>
 /// <remarks>
 /// Admission is the capability component alone: an entity may speak exactly when it declares
-/// <see cref="ChatSenderComponent"/>. A line without the command prefix is broadcast on
-/// <see cref="ChatChannel.Say"/>; a line with the prefix is looked up in the command catalog, gated
-/// by the operator bit, and answered privately when it is a request for information.
+/// <see cref="ChatSenderComponent"/>. The request carries the client's own command id, which is
+/// re-expressed as a server line by <see cref="ChatClientCommandRules.ComposeLine"/>; that line is
+/// then either broadcast on <see cref="ChatChannel.Say"/> or looked up in the command catalog,
+/// gated by the operator bit, and answered privately when it is a request for information.
+/// <para>
+/// Every drained request lands in exactly one <see cref="ChatDiagnostics"/> bucket, so a line that
+/// never reaches the world is explainable without reading logs.
+/// </para>
 /// </remarks>
 public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
 {
@@ -29,21 +34,37 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
   private readonly ISessionPlayerSource _players;
   private readonly ChatCommandCatalog _commands;
   private readonly ChatStore _store;
+  private readonly ChatRateLimiter _rateLimiter;
   private ChatBroadcastQueueComponent? _broadcasts;
+  private Counters _counters;
 
   public ChatSystem(
       ArchWorld ecsWorld,
       IEntityRuntimeResolver resolver,
       ISessionPlayerSource players,
       ChatCommandCatalog commands,
-      ChatStore store)
+      ChatStore store,
+      ChatRateLimiter? rateLimiter = null)
       : base(ecsWorld ?? throw new ArgumentNullException(nameof(ecsWorld)))
   {
     _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
     _players = players ?? throw new ArgumentNullException(nameof(players));
     _commands = commands ?? throw new ArgumentNullException(nameof(commands));
     _store = store ?? throw new ArgumentNullException(nameof(store));
+    _rateLimiter = rateLimiter ?? new ChatRateLimiter();
   }
+
+  /// <summary>How many lines this system has accepted or refused, by reason.</summary>
+  public ChatDiagnostics Diagnostics => new(
+      _counters.Accepted,
+      _counters.RejectedNoCapability,
+      _counters.RejectedStaleSender,
+      _counters.RejectedEmptyText,
+      _counters.RejectedTextTooLong,
+      _counters.RejectedRateLimited,
+      _counters.RejectedUnknownCommand,
+      _counters.RejectedOperatorRequired,
+      _counters.RejectedParty);
 
   // 在查询之外解析队列实体：Require 内部本身要跑一次查询。
   private ChatBroadcastQueueComponent Broadcasts
@@ -70,22 +91,63 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
       ChatBroadcastQueueComponent broadcasts)
   {
     if (!_resolver.TryResolve(request.Sender, out ArchEntity sender) ||
-        sender == ArchEntity.Null || !World.IsAlive(sender) ||
-        !World.Has<ChatSenderComponent>(sender))
+        sender == ArchEntity.Null || !World.IsAlive(sender))
     {
+      _counters.RejectedStaleSender++;
+      return;
+    }
+
+    if (!World.Has<ChatSenderComponent>(sender))
+    {
+      _counters.RejectedNoCapability++;
       return;
     }
 
     ChatSenderComponent speaker = World.Get<ChatSenderComponent>(sender);
-    if (!speaker.IsValid || !ChatTextRules.TrySanitize(request.Text, out string text))
+    if (!speaker.IsValid)
     {
+      _counters.RejectedNoCapability++;
       return;
     }
 
     // 队伍频道需要队伍状态，尚未建模：明确回绝，而不是把队伍私聊广播成公开行。
-    if (request.Channel == ChatChannel.Party)
+    if (request.Command == ChatClientCommand.Party)
     {
-      Reply(speaker, request.Sender, "Party chat is not available on this server.", tick, broadcasts);
+      Reply(
+          speaker,
+          request.Sender,
+          "Party chat is not available on this server.",
+          tick,
+          broadcasts);
+      _counters.RejectedParty++;
+      return;
+    }
+
+    string line = ChatClientCommandRules.ComposeLine(request.Command, request.Text);
+    if (!ChatTextRules.TryNormalize(line, out string text, out ChatTextFailure failure))
+    {
+      if (failure == ChatTextFailure.TooLong)
+      {
+        Reply(speaker, request.Sender, ChatTextRules.FormatTooLong(), tick, broadcasts);
+        _counters.RejectedTextTooLong++;
+        return;
+      }
+
+      _counters.RejectedEmptyText++;
+      return;
+    }
+
+    // 速率预算按完整运行时句柄计（含 generation）：槽位复用的新玩家不会继承上一位的窗口。
+    if (!_rateLimiter.TryAdmit(request.Sender, tick))
+    {
+      Reply(
+          speaker,
+          request.Sender,
+          $"You are sending messages too quickly (maximum {ChatRateLimiter.MaximumLinesPerWindow} " +
+              $"per {ChatRateLimiter.WindowTicks} ticks).",
+          tick,
+          broadcasts);
+      _counters.RejectedRateLimited++;
       return;
     }
 
@@ -103,6 +165,7 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
         tick,
         broadcasts,
         onlyFor: null);
+    _counters.Accepted++;
   }
 
   private void ApplyCommand(
@@ -117,12 +180,14 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
     if (!_commands.TryGet(name, out ChatCommand definition))
     {
       Reply(speaker, senderHandle, $"Unknown command: /{name}", tick, broadcasts);
+      _counters.RejectedUnknownCommand++;
       return;
     }
 
     if (definition.RequiresOperator && !speaker.IsOperator)
     {
       Reply(speaker, senderHandle, $"/{name} requires an operator", tick, broadcasts);
+      _counters.RejectedOperatorRequired++;
       return;
     }
 
@@ -132,6 +197,7 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
         if (arguments.Length == 0)
         {
           Reply(speaker, senderHandle, $"Usage: /{name} <message>", tick, broadcasts);
+          _counters.RejectedEmptyText++;
           return;
         }
 
@@ -143,13 +209,16 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
             tick,
             broadcasts,
             onlyFor: null);
+        _counters.Accepted++;
         return;
       case HelpCommandName:
         Reply(speaker, senderHandle, ChatCommandRules.FormatHelp(_commands), tick, broadcasts);
+        _counters.Accepted++;
         return;
       case PlayingCommandName:
         int online = _players.Snapshot().Length;
         Reply(speaker, senderHandle, ChatCommandRules.FormatPlayerCount(online), tick, broadcasts);
+        _counters.Accepted++;
         return;
       case RollCommandName:
         Publish(
@@ -160,13 +229,16 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
             tick,
             broadcasts,
             onlyFor: null);
-        return;      default:
+        _counters.Accepted++;
+        return;
+      default:
         Reply(
             speaker,
             senderHandle,
             $"Command /{name} is registered but has no server handler.",
             tick,
             broadcasts);
+        _counters.Accepted++;
         return;
     }
   }
@@ -213,5 +285,18 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
           ChatNetTextFrame.ServerAuthorId,
           tick));
     }
+  }
+
+  private struct Counters
+  {
+    public long Accepted;
+    public long RejectedNoCapability;
+    public long RejectedStaleSender;
+    public long RejectedEmptyText;
+    public long RejectedTextTooLong;
+    public long RejectedRateLimited;
+    public long RejectedUnknownCommand;
+    public long RejectedOperatorRequired;
+    public long RejectedParty;
   }
 }

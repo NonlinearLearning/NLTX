@@ -1,7 +1,11 @@
 # ECS 协作规则与调度声明设计
 
 - 日期：2026-11-24
-- 状态：implemented（规则集、加载器、调度器校验与生产规则文件已落地）
+- 状态：superseded-in-part（2026-11-26 起：`.rules` 文本、规则加载器与字符串键均已退役，
+  见 [CR-2026-11-26-dag-schedule-compiler](../cr/CR-2026-11-26-dag-schedule-compiler.md) §4.5 与
+  [CR-2026-11-26-enum-system-keys](../cr/CR-2026-11-26-enum-system-keys.md)；
+  本文保留为当时的设计记录，下文出现的 `string key`、`EcsCoordinationRuleLoader`、
+  `EcsServerRegistrationKeys`、`legacy.{phase}.{index}` 合成键**均已不存在**）
 - 适用项目：`src/NSSLC/Terraria.Components.csproj`（`Terraria.Entity`）、`src/NSSLC.Server`
 - 上游约束：[ECS 系统输入边界约束](../../Context/项目约束/ECS系统输入边界约束.md)、[ECS 文件组织设计约束](../../Context/架构约束/ECS文件组织设计约束.md) §5
 - 相关设计：`2026-11-23-projectile-penetration-budget-linkage-design.md`（2026-11-24 删除，无单独继任文档）；
@@ -346,3 +350,19 @@ stderr 为空 → 23 条规则在真实注册集上全部通过。
 | 文件缺失 | 启动失败 | 退化为空规则集 | 静默退化会让"以为有校验"变成"其实没有" |
 | 默认行为 | `Empty` 规则集 | 强制校验 | 存量 39 条注册未全声明边，强制会直接破坏现有组合根 |
 | 规则的存放位置 | Server 组合根 | 各领域自述 | 顺序是跨领域的，领域无法知道自己相对别人的位置 |
+## 追记（2026-11-26）
+
+本文描述的键与规则形态已被两轮改造取代，实现时以下表为准：
+
+| 本文旧形态 | 现状 |
+| --- | --- |
+| `EcsCoordinationRule.Before(string, string)` 等 | 只接受 `ComponentSystemType` 枚举成员 |
+| `EcsCoordinationRule.Text` / `RequireKey` | 已删除；诊断文案由 `EcsServer` 按枚举成员名生成 |
+| `EcsCoordinationRuleLoader.Parse(string)` | 已删除；规则不再有文本形态 |
+| `EcsServerRegistrationKeys` 字符串常量 | 已删除；并入 `ComponentSystemType` 枚举 |
+| `legacy.{phase}.{index}` 合成键与无键注册 | 已删除；注册键必填且必须是枚举成员 |
+
+排序权威在 2026-11-26 晚间再次变更：手写的四个阶段图与启动期编译接线已删除，顺序回落为
+「`EcsServerPhase` 四阶段固定 + 阶段内注册声明序」。本节描述的规则系统仍保留，但生产侧
+`EcsServer.Create` 只传 `EcsCoordinationRuleSet.Empty`。详见
+[CR-2026-11-26-dag-removal](../../docs/cr/CR-2026-11-26-dag-removal.md)。

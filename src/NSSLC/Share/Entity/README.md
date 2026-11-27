@@ -3,10 +3,10 @@
 ## NSSLC ECS 组织入口
 
 `Terraria.Entity.EcsServer` 是 NSSLC 自身的 ECS 组合边界。它接收一个由宿主提供的
-Arch `World` 和官方 `Arch.System.ISystem<EcsServerTickContext>` 集合，内部使用官方
-`Arch.System.Group<EcsServerTickContext>` 按验证后的稳定调度顺序执行 `BeforeUpdate`、`Update`
-和 `AfterUpdate`。它不创建服务器时钟、线程、网络连接或文件访问，也不替代宿主的外部 Tick
-循环。
+Arch `World` 和 `Arch.System.ISystem<EcsServerTickContext>` 注册集合，内部用
+`EcsDagExecutor<ComponentSystemType, EcsServerTickContext>` 按阶段与注册声明顺序调用
+`BeforeUpdate`、`Update` 和 `AfterUpdate`。
+它不创建服务器时钟、线程、网络连接或文件访问，也不替代宿主的外部 Tick 循环。
 
 宿主负责：
 
@@ -22,24 +22,19 @@ Arch `World` 和官方 `Arch.System.ISystem<EcsServerTickContext>` 集合，内�
 - 只在完整的 `BeforeUpdate → Update → AfterUpdate` 流程成功后推进 `LastTick`；
 - 发生系统异常后停止继续推进，等待宿主释放该 ECS 世界。
 
-需要阶段顺序时使用 `EcsServer.Create` 和 `EcsServerPhase`。每个阶段内部先按 registration
-依赖进行稳定拓扑排序，再由官方 `Arch.System.Group<EcsServerTickContext>` 运行；阶段只表达 NSSLC 的可见性和
-顺序边界，不创建第二个服务器时钟或线程。
+执行顺序由**段计划**决定：`EcsSegmentPlan<ComponentSystemType>` 给出有序段与唯一屏障位，
+段内按注册声明顺序执行（D-4）；段不创建第二个服务器时钟或线程。注册键是
+`ComponentSystemType` 枚举成员，没有字符串写法，也没有阶段枚举。
 
 ```csharp
-EcsServer server = EcsServer.Create(
-    world,
-    [
-      new(EcsServerPhase.Preparation, inputSystem),
-      new(EcsServerPhase.Simulation, attributeTickSystem),
-      new(EcsServerPhase.Simulation, gravityTickSystem),
-      new(EcsServerPhase.Simulation, spatialSimulationCoordinatorSystem),
-      new(EcsServerPhase.Commit, worldInteractionSystem)
-    ]);
+EcsSegmentPlan<ComponentSystemType> plan = EcsSegmentPlan<ComponentSystemType>.Create(
+    [[ComponentSystemType.GravityTick, ComponentSystemType.SpatialSimulation]],
+    [[ComponentSystemType.WorldInteractionCommit]]);
+EcsServer server = EcsServer.Create(world, registrations, plan);
 ```
 
 世界交互系统通过 Arch `World.Query` 消费实体上的 `WorldInteractionRequestComponent`，并把
-结果写回 `WorldInteractionResultComponent`。它应在 `Commit` 阶段调用专用地图端口；地图
+结果写回 `WorldInteractionResultComponent`。它应在屏障前的最后一段调用专用地图端口；地图
 tile 数据、WorldFile 和网络 section 不迁移到 Arch Entity。
 
 这个入口只组织 NSSLC 的 Arch 系统，不依赖 `MinimalImplementation`。尚未实现完整行为的
@@ -197,7 +192,7 @@ AiEntityResult<MyEntityKey, ExampleAiIntent> stopped =
 - 实体定义不应变成处理所有实体行为的总控系统。
 - Arch Archetype 是存储和查询布局，不等同于业务实体类型；多个定义可能具有相同组件集合。
 
-实体定义和 AI 协调代码仍然不依赖 Arch。`EcsServer` 是同目录提供的显式 Arch.System
+实体定义和 AI 协调代码仍然不依赖 Arch。`EcsServer` 位于 `Share/Scheduling/`，是显式 Arch.System
 组织适配器：宿主把需要运行的 `ISystem<EcsServerTickContext>` 按顺序传入，由服务器宿主
 拥有时钟并调用 `Initialize`/`Update`。它只组织已经注册的系统，不自动发现 NSSLC 系统，
 也不负责网络、文件、持久化或服务器后台线程。结构变化由同目录的

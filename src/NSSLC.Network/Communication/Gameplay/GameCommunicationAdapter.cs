@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Terraria.Diagnostics;
 using Arch.Core;
 using ArchEntity = Arch.Core.Entity;
 using ArchWorld = Arch.Core.World;
@@ -489,14 +490,27 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
       EntityRuntimeHandle playerHandle,
       ReadOnlySpan<byte> payload)
   {
-    if (!_world.Has<ChatSenderComponent>(player) ||
-        !ChatNetTextFrame.TryDecodeClientMessage(payload, out string commandName, out string text) ||
-        !ChatChannelRules.TryResolve(commandName, out ChatChannel channel))
+    if (!_world.Has<ChatSenderComponent>(player))
     {
+      ServerLog.Warning(
+          "ecs.chat.rejected",
+          $"reason=missing_capability handle={playerHandle.Id}");
       return Array.Empty<OutboundPacketIntent>();
     }
 
-    ChatRequests.Enqueue(new ChatMessageRequest(playerHandle, channel, text));
+    if (!ChatNetTextFrame.TryDecodeClientMessage(
+            payload,
+            out string commandName,
+            out string text,
+            out ChatFrameRejection rejection))
+    {
+      ServerLog.Warning("ecs.chat.rejected", $"reason={rejection}");
+      return Array.Empty<OutboundPacketIntent>();
+    }
+
+    // 未知命令名不是坏帧：参考实现把它落到默认命令上，这里同样保留客户端的文本。
+    _ = ChatClientCommandRules.TryResolve(commandName, out ChatClientCommand command);
+    ChatRequests.Enqueue(new ChatMessageRequest(playerHandle, command, text));
     return Array.Empty<OutboundPacketIntent>();
   }
 

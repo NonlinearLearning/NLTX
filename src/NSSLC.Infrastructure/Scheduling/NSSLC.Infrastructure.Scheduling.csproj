@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NSSLC.Infrastructure.Scheduling</AssemblyName>
+    <RootNamespace>Terraria.Scheduling</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Arch.System" Version="1.1.0" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+</Project>

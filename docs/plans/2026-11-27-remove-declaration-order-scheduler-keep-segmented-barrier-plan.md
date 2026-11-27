@@ -51,7 +51,7 @@
     EcsServerRegistrationOrder.ValidateDataFlow(registrations);
     using EcsServer server = EcsServer.Create(ecsWorld, registrations);
 
-当前 EcsServer 位于 src/NSSLC/Share/Entity/System/EcsServer.cs：
+当前 EcsServer 位于 src/NSSLC/Share/Scheduling/EcsServer.cs：
 
 - 使用 DeclareInOrder 形成注册声明序；
 - 直接创建并执行单个全局 EcsDagExecutor；
@@ -74,7 +74,7 @@
 - src/NSSLC.Infrastructure/Scheduling/DagSchedule.cs
 - src/NSSLC.Infrastructure/Scheduling/EcsDagExecutor.cs
 
-结构角色校验仍在 src/NSSLC/Share/Entity/System/EcsBarrierContract.cs，角色输入仍在 EcsServerSystemRegistration 的 StructurallyWrites 和 ReadsFreshEntities 属性中。
+结构角色校验仍在 src/NSSLC/Share/Scheduling/EcsBarrierContract.cs，角色输入仍在 EcsServerSystemRegistration 的 StructurallyWrites 和 ReadsFreshEntities 属性中。
 
 当前验证项目仍包含两类测试：
 
@@ -86,7 +86,7 @@
 
 ### 3.1 删除系统 A 的生产执行代码
 
-src/NSSLC/Share/Entity/System/EcsServer.cs：
+src/NSSLC/Share/Scheduling/EcsServer.cs：
 
 - 删除 EcsServer 对 DeclareInOrder 作为生产排序权威的依赖；
 - 删除直接持有并执行单个全局 EcsDagExecutor 的生产路径；
@@ -106,7 +106,7 @@ src/NSSLC.Server/Program.cs：
 
 ### 3.2 恢复系统 B 的生产执行代码
 
-src/NSSLC/Share/Entity/System/EcsServer.cs：
+src/NSSLC/Share/Scheduling/EcsServer.cs：
 
 - 恢复 _segmentPlan、EcsBarrierExecutor 和屏障回调字段；
 - 将带计划的 Create 重载设为生产入口；
@@ -393,3 +393,4 @@ compiled：
 本轮没有把 `EcsCoordinationRuleSet` 从 `Empty` 改成生产规则集；该项仍是独立后续决策。compiled 模式的 42/48 位移也只完成了启动和静态基线验证，尚未完成逐 tick 玩法状态等价证明。
 
 当前分支：`feat/plan-2026-11-27-scheduler-b`。过程任务和 checkpoint 位于 `.agent-workplace/`，不作为业务提交产物。
+

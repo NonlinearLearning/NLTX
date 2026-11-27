@@ -32,7 +32,7 @@ public static class CommunicationSystemRegistration
       CommunicationSessionIngress? ingress = null,
       ICommunicationSessionPlayerLifecycle? playerLifecycle = null,
       CommunicationIngressPreparationSystem? preparation = null,
-      IEnumerable<string>? outboundProjectionDependencies = null)
+      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null)
   {
     ArgumentNullException.ThrowIfNull(runtimeResolver);
     ArgumentNullException.ThrowIfNull(attackDefinitions);
@@ -69,7 +69,7 @@ public static class CommunicationSystemRegistration
       CommunicationSessionIngress? ingress,
       ICommunicationSessionPlayerLifecycle? playerLifecycle,
       CommunicationIngressPreparationSystem? preparation = null,
-      IEnumerable<string>? outboundProjectionDependencies = null)
+      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null)
   {
     ArgumentNullException.ThrowIfNull(world);
     ArgumentNullException.ThrowIfNull(packetHandler);
@@ -86,37 +86,29 @@ public static class CommunicationSystemRegistration
     if (preparation is not null)
     {
       registrations.Add(new EcsServerSystemRegistration(
-          EcsServerPhase.Preparation,
-          EcsServerRegistrationKeys.CommunicationIngressPreparation,
-          preparation));
+          ComponentSystemType.CommunicationIngressPreparation,
+          preparation,
+          structurallyWrites: true));
     }
 
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Preparation,
-        EcsServerRegistrationKeys.CommunicationSessionTick,
-        new CommunicationSessionTickSystem(world, packetHandler),
-        after: preparation is null
-            ? null
-            : [EcsServerRegistrationKeys.CommunicationIngressPreparation],
-        reason: preparation is null
+        ComponentSystemType.CommunicationSessionTick,
+        new CommunicationSessionTickSystem(world, packetHandler),reason: preparation is null
             ? null
             : "Ingress facts must be captured before session packet handling reads them."));
     if (preparation is not null)
     {
       registrations.Add(new EcsServerSystemRegistration(
-          EcsServerPhase.Commit,
-          EcsServerRegistrationKeys.CommunicationSessionCommit,
+          ComponentSystemType.CommunicationSessionCommit,
           new CommunicationSessionCommitSystem(world, preparation)));
     }
 
     registrations.Add(new EcsServerSystemRegistration(
-        EcsServerPhase.Projection,
-        EcsServerRegistrationKeys.CommunicationOutboundProjection,
-        new CommunicationOutboundProjectionSystem(world, outbound),
-        after: outboundProjectionDependencies,
-        reason: outboundProjectionDependencies is null
+        ComponentSystemType.CommunicationOutboundProjection,
+        new CommunicationOutboundProjectionSystem(world, outbound),reason: outboundProjectionDependencies is null
             ? null
-            : "All gameplay outbound projections must populate session buffers before delivery."));
+            : "All gameplay outbound projections must populate session buffers before delivery.",
+        readsFreshEntities: true));
     return registrations.AsReadOnly();
   }
 }

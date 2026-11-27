@@ -117,7 +117,6 @@ Require(ai.Entities.BindingCount == 2, "Guide and Slime AI bindings were not ret
 adapter.Dispose();
 VerifyDeclarationDrivesInputs(world);
 VerifyAnchorOrdering();
-VerifyGeneratedEdgesAreLoadBearing();
 VerifyCommitTable();
 VerifyNpcNetworkProjection();
 VerifyNearestEntityQuery();
@@ -262,22 +261,8 @@ static void VerifyAnchorOrdering()
   Require(Throws<InvalidOperationException>(() => bindings.EnsureResolvable(scheduleKeys[1..])),
       "A binding that names no registration in the schedule was accepted.");
 
-  // 边与规则是同一份声明投影：两个行为共享锚点，只应产生两条边。
+  // 锚点声明本身不再投影成边或规则：顺序由注册声明序决定。
   NpcAiCatalog catalog = NpcAiDeclaration.CreateCatalog();
-  IReadOnlyList<NpcAiOrderingEdge> edges = catalog.Edges(bindings, "npc.ai.intent");
-  Require(edges.Count == 2, $"The declarations produced {edges.Count} edges instead of 2.");
-  Require(edges[0].BeforeKey == "test.input.apply" && edges[0].AfterKey == "npc.ai.intent",
-      "NPC AI is not declared to run after applied input.");
-  Require(edges[1].BeforeKey == "npc.ai.intent" && edges[1].AfterKey == "test.movement.commit",
-      "NPC AI is not declared to run before movement intent apply.");
-  IReadOnlyList<EcsCoordinationRule> rules = catalog.OrderingRules(bindings, "npc.ai.intent");
-  Require(rules.Count == edges.Count, "The generated rule set does not mirror the edge set.");
-  for (int i = 0; i < rules.Count; i++)
-  {
-    Require(rules[i].Kind == EcsCoordinationRuleKind.Before &&
-        rules[i].Key == edges[i].BeforeKey && rules[i].OtherKey == edges[i].AfterKey,
-        "A generated rule does not match its edge.");
-  }
 
   // 同一锚点不自相矛盾：一条声明要求 AI 之后执行，另一条要求它之前执行。
   NpcAiCatalog contradictory = new();
@@ -292,99 +277,9 @@ static void VerifyAnchorOrdering()
           () => contradictory.EnsureConsistent(bindings, "npc.ai.intent")),
       "Contradictory anchors across declarations were accepted.");
   Console.WriteLine(
-      $"PASS anchor-ordering | anchors={anchors.Length} edges={edges.Count} " +
-      $"rules={rules.Count} unbound-rejected=True duplicate-rejected=True " +
-      "contradiction-rejected=True");
+      $"PASS anchor-ordering | anchors={anchors.Length} " +
+      "unbound-rejected=True duplicate-rejected=True contradiction-rejected=True");
 }
-
-// P3 验收：删掉手写的 after 项后，调度仍由声明生成的边摆正；边一丢，顺序就错。
-static void VerifyGeneratedEdgesAreLoadBearing()
-{
-  AiAnchorBindings bindings = AiAnchorBindings.Create(new Dictionary<AiAnchor, string>
-  {
-    [AiAnchor.InputApply] = "player.input.apply",
-    [AiAnchor.MovementCommit] = "movement.intent.apply",
-  });
-  NpcAiCatalog catalog = NpcAiDeclaration.CreateCatalog();
-  IReadOnlyList<NpcAiOrderingEdge> edges = catalog.Edges(bindings, "npc.ai.intent");
-  string[] after = [.. edges.Where(e => e.AfterKey == "npc.ai.intent").Select(e => e.BeforeKey)];
-  string[] before = [.. edges.Where(e => e.BeforeKey == "npc.ai.intent").Select(e => e.AfterKey)];
-  Require(after.SequenceEqual(new[] { "player.input.apply" }),
-      "The declarations do not put NPC AI after applied input.");
-  Require(before.SequenceEqual(new[] { "movement.intent.apply" }),
-      "The declarations do not put NPC AI before movement intent apply.");
-
-  // 注册顺序故意反写：只有生成的边能把它摆正。
-  using ArchWorld withEdgesWorld = ArchWorld.Create();
-  using EcsServer withEdges = EcsServer.Create(
-      withEdgesWorld,
-      [
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "movement.intent.apply",
-              new ProbeSystem(withEdgesWorld),
-              reason: "probe"),
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "npc.ai.intent",
-              new ProbeSystem(withEdgesWorld),
-              before: before,
-              after: after,
-              reason: "probe"),
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "player.input.apply",
-              new ProbeSystem(withEdgesWorld),
-              reason: "probe")
-      ]);
-  IReadOnlyList<string> schedule = withEdges.OrderedRegistrationKeys;
-  Require(Index(schedule, "player.input.apply") < Index(schedule, "npc.ai.intent"),
-      "NPC AI did not run after applied input once the edge came from the declaration.");
-  Require(Index(schedule, "npc.ai.intent") < Index(schedule, "movement.intent.apply"),
-      "NPC AI did not run before movement intent apply once the edge came from the declaration.");
-
-  // 同一条边删掉：注册顺序照旧，顺序就错了——探针因此是载荷，不是装饰。
-  using ArchWorld bareWorld = ArchWorld.Create();
-  using EcsServer bare = EcsServer.Create(
-      bareWorld,
-      [
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "movement.intent.apply",
-              new ProbeSystem(bareWorld),
-              reason: "probe"),
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "npc.ai.intent",
-              new ProbeSystem(bareWorld),
-              reason: "probe"),
-          new EcsServerSystemRegistration(
-              EcsServerPhase.Simulation,
-              "player.input.apply",
-              new ProbeSystem(bareWorld),
-              reason: "probe")
-      ]);
-  Require(Index(bare.OrderedRegistrationKeys, "npc.ai.intent") >
-          Index(bare.OrderedRegistrationKeys, "movement.intent.apply"),
-      "Dropping the generated edge did not change the schedule, so the probe proves nothing.");
-  Console.WriteLine(
-      $"PASS declaration-edges | after={after.Length} before={before.Length} " +
-      "generated-order-holds=True edge-dropped-changes-order=True");
-
-  static int Index(IReadOnlyList<string> keys, string key)
-  {
-    for (int i = 0; i < keys.Count; i++)
-    {
-      if (string.Equals(keys[i], key, StringComparison.Ordinal))
-      {
-        return i;
-      }
-    }
-
-    throw new InvalidOperationException($"Registration '{key}' is missing from the schedule.");
-  }
-}
-
 // P4：提交表覆盖每个 kind，只写允许的组件，Commits 是它的投影。
 static void VerifyCommitTable()
 {

@@ -42,18 +42,19 @@ public static class ServerDebugTools
   /// <param name="world">ECS 世界。</param>
   /// <param name="entities">实体运行时句柄解析器。</param>
   /// <param name="horizontalSpeed">水平速度，单位与移动意图一致；0 会抛异常。</param>
-  /// <param name="registrationKey">系统注册键，默认 <c>debug.player.walk</c>。</param>
+  /// <param name="registrationKey">
+  /// 系统注册键。注册键只有 <see cref="ComponentSystemType"/> 一种写法，调试系统也必须占用
+  /// 一个正式成员——这样它同样要参加执行图的顶点清单，不能靠临时字符串绕过调度。
+  /// </param>
   public static EcsServerSystemRegistration CreatePlayerWalkRegistration(
       ArchWorld world,
       IEntityRuntimeHandleResolver entities,
-      float horizontalSpeed = 120f,
-      string registrationKey = "debug.player.walk")
+      ComponentSystemType registrationKey,
+      float horizontalSpeed = 120f)
   {
     ArgumentNullException.ThrowIfNull(world);
     ArgumentNullException.ThrowIfNull(entities);
-    ArgumentException.ThrowIfNullOrWhiteSpace(registrationKey);
     return new EcsServerSystemRegistration(
-        EcsServerPhase.Simulation,
         registrationKey,
         new DebugPlayerWalkSystem(world, entities, horizontalSpeed));
   }

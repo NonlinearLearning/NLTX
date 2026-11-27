@@ -12,9 +12,7 @@ namespace NSSLC.WorldGeneration.Runtime.Components;
 /// <para>拆分来源：Terraria.GameContent.TownRoomManager。</para>
 /// <para>原始文件：D:/TRbackup/Version4/Terraria.GameContent/TownRoomManager.cs。</para>
 /// <para>主要源成员：_roomLocationPairs（第 13 行）； _hasRoom（第 15 行）。</para>
-/// <para>拆分依据目录：docs/component-decomposition/review-round-1/design/。</para>
-/// <para>拆分依据文件：2026-09-05-version4-npc-and-town-simulation-component-design.md。</para>
-/// <para>依据位置：第 623 行。</para>
+/// <para>历史拆分依据属于已于 2026-11-27 移除的服务器初期设计文档；当前状态以本类型、其调用方和验证项目为准。</para>
 /// <para>
 /// 用途：住房管理流程维护居民键到住房位置的映射，并记录无家居民和稳定的分配顺序，查询方读取数量和版本。
 /// </para>

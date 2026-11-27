@@ -142,7 +142,7 @@ Inventory 是共享的持有能力。`InventoryComponent` 通过槽位定义组�
 实体写入。`InventorySystem` 是显式的 Arch 交互入口，负责其声明的库存不变量。实体删除、
 组件移除和世界卸载时，宿主先停止相关运行态，消费清理结果，再释放绑定和索引。
 
-`Share/Entity/EcsServer` 提供可选的 Arch.System 组织边界：它保存一个 Arch `World` 和一个
+`Share/Scheduling/EcsServer` 提供可选的 Arch.System 组织边界：它保存一个 Arch `World` 和一个
 按注册顺序执行的 `Group<EcsServerTickContext>`，由服务器宿主显式调用 `Initialize` 和
 `Update`。它不创建服务器时钟、后台任务、网络连接或持久化流程。未实现 Arch.System 适配器
 的领域仍由宿主通过各自的共享 API 调用；加入 `EcsServer` 不会自动让所有已注册系统运行。

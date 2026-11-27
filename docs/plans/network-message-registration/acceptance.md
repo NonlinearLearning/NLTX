@@ -83,7 +83,7 @@ CAT-01/02/03/07/09 的 focused 结果由对应类别证据记录提供；主会�
 - CAT-02：`C:\\Users\\shan\\.codex\\worktrees\\623c\\NLTX\\Build\\diagnostics\\network-message-02-world-streaming\\evidence.md`
 - CAT-03：`C:\\Users\\shan\\.codex\\worktrees\\5602\\NLTX\\Build\\diagnostics\\network-message-registration\\03-player-state.md`
 - CAT-04：`C:\\Users\\shan\\.codex\\worktrees\\7cb1\\NLTX\\Build\\diagnostics\\NetworkMessageRegistration\\CAT04\\evidence.md`
-- CAT-05：`C:\\Users\\shan\\.codex\\worktrees\\7ff0\\NLTX\\docs\\system-decomposition\\reports\\2026-10-07-network-message-cat-05.md`
+- CAT-05：初期 System 拆分报告（2026-11-27 已移除）；该 worktree 路径仅为历史证据位置。
 - CAT-06：`C:\\Users\\shan\\.codex\\worktrees\\0f35\\NLTX\\Build\\diagnostics\\network-message-06-inventory-commerce.md`
 - CAT-07：`C:\\Users\\shan\\.codex\\worktrees\\9e7d\\NLTX\\docs\\plans\\network-message-registration\\07-combat-results-evidence.md`
 - CAT-08：`C:\\Users\\shan\\.codex\\worktrees\\da9a\\NLTX\\Build\\diagnostics\\network-message-registration\\08-npc-world-events.md`

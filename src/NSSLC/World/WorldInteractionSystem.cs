@@ -33,7 +33,7 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
   /// Consumes pending requests from entities that already carry a result component.
   /// </summary>
   /// <remarks>
-  /// Register this system in <see cref="EcsServerPhase.Commit"/> when the request should be
+  /// Register this system in the last segment before the barrier when the request should be
   /// applied after simulation. No entity or component structure is changed by this method.
   /// </remarks>
   public override void Update(in EcsServerTickContext context) {

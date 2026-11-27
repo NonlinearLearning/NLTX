@@ -116,7 +116,7 @@ Projectile 碰撞入口消费共享 `PhysicsContactBuffer` 的几何事实；通
 | Commit | `ProjectileDamageResultSystem` | `Applied` → 确认扣减并可终止；`Rejected` → 回滚预扣 |
 | Commit | `ProjectileTerminationCommitSystem` | 按句柄去重、取原因优先级，提交销毁 |
 
-宿主需要把这些系统按 `EcsServerPhase` 注册，并为同一世界的 owner、NPC 和 Player
+宿主需要把这些系统按段计划注册（屏障前的段按上表顺序），并为同一世界的 owner、NPC 和 Player
 注册统一的 `IEntityRuntimeResolver`；世界级队列（`TileContactQueueComponent`、
 `PhysicsContactQueueComponent`、`MovementIntentRequestQueueComponent`）必须是**单例**，
 同一组件出现两个宿主实体时 `SingletonComponent<T>` 会直接抛错。实现细节与行为证据见：

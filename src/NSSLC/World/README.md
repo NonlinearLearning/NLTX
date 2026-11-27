@@ -91,7 +91,7 @@ WorldInteractionRequestComponent
 WorldInteractionResultComponent
 ```
 
-宿主把 `WorldInteractionSystem` 注册到 `EcsServerPhase.Commit`：
+宿主把 `WorldInteractionSystem` 放在屏障**前**的最后一段（生产侧是提交段）：
 
 ```csharp
 WorldRuntime world = new(width: 256, height: 128);
@@ -99,12 +99,13 @@ IWorldTileReader tileReader = world;
 IWorldInteractionWorld interactionWorld = world;
 WorldInteractionSystem worldSystem = new(ecsWorld, tileReader, interactionWorld);
 WorldTickSystem worldTick = new(ecsWorld, world);
-EcsServer server = EcsServer.Create(
-    ecsWorld,
+EcsSegmentPlan<ComponentSystemType> plan = EcsSegmentPlan<ComponentSystemType>.Create(
     [
-      new(EcsServerPhase.Simulation, worldTick),
-      new(EcsServerPhase.Commit, worldSystem)
-    ]);
+      [ComponentSystemType.WorldTick],
+      [ComponentSystemType.WorldInteractionCommit],
+    ],
+    []);
+EcsServer server = EcsServer.Create(ecsWorld, [worldTickRegistration, worldSystemRegistration], plan);
 ```
 
 请求由提交阶段通过 Arch `World.Query` 消费。每个实体每次更新最多处理一个仍处于
