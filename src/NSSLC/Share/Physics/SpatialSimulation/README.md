@@ -7,7 +7,7 @@
 | `SpatialSimulationSystem` | 纯计算内核（名称含 System，但不继承 Arch 系统基类） |
 | `SpatialSimulationCoordinatorSystem` | Arch 系统，**唯一常规空间状态写入者** |
 | `SpatialEntitySnapshot<TEntity>` | 从 ECS 复制的短生命周期输入 |
-| `SpatialBody<TEntity>` | 单实体空间输入 |
+| `SpatialBody<TEntity>` | 单实体接触输入（实体、位置、碰撞体、碰撞能力） |
 | `SpatialSimulationResult<TEntity>` | 计算结果 |
 | `SpatialCommit` | 提交载荷 |
 | `SpatialSimulationStatus` | 结果状态枚举 |

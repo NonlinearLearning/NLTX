@@ -70,7 +70,9 @@ public sealed class WorldNetworkProjectionSystem : BaseSystem<ArchWorld, EcsServ
     // sessions are connecting or synchronizing only creates an unbounded queue.
     IReadOnlyList<WorldMutation> drained =
         _world.DrainPendingMutations(_maximumTileMutationsPerTick);
-    IReadOnlyList<ItemMutation> itemMutations = _items.DrainMutations();
+    // 端口只交出真实世界槽上的变更：容器态改址在 ItemStore 里就被筛掉，
+    // 因此下面的包型开关不会遇到没有槽号的记录。
+    IReadOnlyList<ItemMutation> itemMutations = _items.DrainWorldMutations();
 
     List<SessionEpoch> activeSessions = [];
     World.Query(
@@ -94,13 +96,8 @@ public sealed class WorldNetworkProjectionSystem : BaseSystem<ArchWorld, EcsServ
     {
       if (latest.TryGetValue(mutation.Coordinate, out WorldMutation existing))
       {
-        latest[mutation.Coordinate] = existing with
-        {
-          Current = mutation.Current,
-          DropItemType = existing.DropItemType > 0
-              ? existing.DropItemType
-              : mutation.DropItemType
-        };
+        // 同格只保留首次 Previous 与最终 Current：出站包 20 读的就是这两个值。
+        latest[mutation.Coordinate] = existing with { Current = mutation.Current };
       }
       else
       {
@@ -108,25 +105,27 @@ public sealed class WorldNetworkProjectionSystem : BaseSystem<ArchWorld, EcsServ
       }
     }
 
-    foreach (WorldMutation mutation in latest.Values)
+    // 掉落来自逐操作的 WorldDropFact，不来自按坐标合并的待投影表：同格"拆后放"
+    // 恢复原值时合并表会把那次拆除抵消，掉落却真实发生过。每次有效掉落只派发一次，
+    // 合并只用于出站的地块快照。
+    IReadOnlyList<WorldDropFact> drops = WorldDropFactQueue.Require(World).Drain();
+    for (int index = 0; index < drops.Count; index++)
     {
-      if (mutation.DropItemType > 0)
-      {
-        // 只表达意图：掉落物由 World 域在下一 tick 的 Commit 阶段生成；Projection
-        // 不直接触碰权威 ItemStore。
-        ItemRequests.Enqueue(new ItemRequest(
-            ItemRequestKind.Create,
-            Slot: -1,
-            Actor: activeSessions[0],
-            ItemType: mutation.DropItemType,
-            Stack: mutation.DropStack,
-            Prefix: 0,
-            Position: new System.Numerics.Vector2(
-                mutation.Coordinate.X * _world.TileSize + 8f,
-                mutation.Coordinate.Y * _world.TileSize + 8f),
-            Velocity: new System.Numerics.Vector2(0f, -1.5f),
-            ReservedFor: activeSessions[0]));
-      }
+      WorldDropFact drop = drops[index];
+      // 只表达意图：掉落物由 World 域在下一 tick 的 Commit 阶段生成；Projection
+      // 不直接触碰权威 ItemStore。
+      ItemRequests.Enqueue(new ItemRequest(
+          ItemRequestKind.Create,
+          Slot: -1,
+          Actor: activeSessions[0],
+          ItemType: drop.ItemType,
+          Stack: drop.Stack,
+          Prefix: 0,
+          Position: new System.Numerics.Vector2(
+              drop.Coordinate.X * _world.TileSize + 8f,
+              drop.Coordinate.Y * _world.TileSize + 8f),
+          Velocity: new System.Numerics.Vector2(0f, -1.5f),
+          ReservedFor: activeSessions[0]));
     }
 
     if (latest.Count == 0 && itemMutations.Count == 0)
@@ -158,15 +157,21 @@ public sealed class WorldNetworkProjectionSystem : BaseSystem<ArchWorld, EcsServ
 
           foreach (ItemMutation mutation in itemMutations)
           {
+            // 四种世界槽变更各有自己的包型。默认分支曾经把包括 Transfer 在内的其余种类
+            // 一律当成包 21，于是容器改址被编码成一条槽号 -1 的世界物品。
+            byte messageId = mutation.Kind switch
+            {
+              ItemChangeKind.Spawn => SyncItemMessageId,
+              ItemChangeKind.Update => SyncItemMessageId,
+              ItemChangeKind.Ownership => ItemOwnerMessageId,
+              ItemChangeKind.Retire => SyncItemDespawnMessageId,
+              _ => throw new InvalidOperationException(
+                  $"Item change kind '{mutation.Kind}' has no world-slot packet.")
+            };
             outbound.Enqueue(new OutboundPacketIntent(
                 [session.Epoch],
                 null,
-                mutation.Kind switch
-                {
-                  ItemChangeKind.Retire => SyncItemDespawnMessageId,
-                  ItemChangeKind.Ownership => ItemOwnerMessageId,
-                  _ => SyncItemMessageId
-                },
+                messageId,
                 CreateItemPayload(mutation),
                 version));
           }

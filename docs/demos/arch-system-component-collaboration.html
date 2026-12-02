@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>两个系统，写同一份组件</title>
+  <style>
+    :root {
+      font-family: "DM Sans", "Microsoft YaHei UI", sans-serif;
+      color: #1e2928;
+      background: #f2f3ee;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --ink: #1e2928;
+      --muted: #697572;
+      --line: #d9dfd9;
+      --panel: #fbfcf8;
+      --green: #166c55;
+      --green-soft: #e5f2ec;
+      --blue: #466fa6;
+      --blue-soft: #eaf0f8;
+      --orange: #b95f39;
+      --orange-soft: #faeee8;
+      --red: #a33e36;
+      --red-soft: #faeae7;
+      --mono: "IBM Plex Mono", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      margin: 0;
+      padding: 34px 22px 42px;
+    }
+
+    button, input { font: inherit; }
+
+    .page {
+      width: min(1180px, 100%);
+      margin: 0 auto;
+    }
+
+    .masthead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 42px;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+
+    .brand-mark {
+      display: grid;
+      width: 27px;
+      height: 27px;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--ink);
+      color: #f4f5ef;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .version-pill {
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fafbf7;
+      letter-spacing: .02em;
+      text-transform: none;
+    }
+
+    .intro { max-width: 780px; margin-bottom: 28px; }
+
+    .eyebrow {
+      margin: 0 0 11px;
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(34px, 5.2vw, 58px);
+      font-weight: 650;
+      letter-spacing: -.055em;
+      line-height: 1.05;
+    }
+
+    .lede {
+      max-width: 680px;
+      margin: 16px 0 0;
+      color: #5d6965;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 294px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .panel {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      box-shadow: 0 12px 32px rgb(28 47 39 / 4%);
+    }
+
+    .controls { padding: 21px; }
+
+    .panel-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 19px;
+    }
+
+    h2, h3, p { margin-top: 0; }
+
+    h2 {
+      margin-bottom: 0;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -.01em;
+    }
+
+    .tiny-label {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .control-group { margin-top: 20px; }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 9px;
+      color: #46524e;
+      font-size: 12px;
+    }
+
+    .control-label output {
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 5px;
+      margin: 4px 0;
+      accent-color: var(--green);
+      cursor: pointer;
+    }
+
+    .range-ends {
+      display: flex;
+      justify-content: space-between;
+      color: #8a9490;
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .order-select {
+      width: 100%;
+      min-height: 40px;
+      padding: 0 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-top: 22px;
+      padding: 12px;
+      border: 1px solid #dce3dc;
+      border-radius: 10px;
+      background: #f6f8f3;
+      cursor: pointer;
+    }
+
+    .check-row input { margin: 2px 0 0; accent-color: var(--green); }
+    .check-copy { display: grid; gap: 4px; }
+    .check-copy strong { font-size: 11px; font-weight: 650; }
+    .check-copy span { color: var(--muted); font-size: 10px; line-height: 1.45; }
+
+    .button-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 19px; }
+
+    .button {
+      min-height: 42px;
+      padding: 0 14px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 650;
+      transition: transform .15s ease, background .15s ease, border-color .15s ease;
+    }
+
+    .button:hover { transform: translateY(-1px); }
+    .button:focus-visible, .order-select:focus-visible, input:focus-visible { outline: 3px solid #87bca9; outline-offset: 2px; }
+    .button-primary { background: var(--ink); color: white; }
+    .button-primary:hover { background: #31423d; }
+    .button-secondary { border-color: var(--line); background: #fff; color: #4f5a56; }
+    .button-secondary:hover { border-color: #aebbb4; }
+
+    .control-note {
+      margin: 17px 0 0;
+      padding-top: 14px;
+      border-top: 1px solid #e6eae4;
+      color: #77817d;
+      font-size: 10px;
+      line-height: 1.6;
+    }
+
+    .demo { min-width: 0; }
+
+    .mode-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 15px 18px;
+      border-bottom: 1px solid #e2e7e1;
+    }
+
+    .tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid #e1e6df;
+      border-radius: 10px;
+      background: #f0f3ee;
+    }
+
+    .tab {
+      min-height: 31px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: #6a7571;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .tab[aria-selected="true"] { background: white; color: var(--ink); box-shadow: 0 1px 4px rgb(25 42 36 / 9%); }
+
+    .tick-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: #6b7772;
+      font-family: var(--mono);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #8f9b95; }
+    .status-dot.ready { background: #48a47d; box-shadow: 0 0 0 3px #e5f2ec; }
+    .status-dot.blocked { background: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+
+    .demo-body { padding: 21px; }
+
+    .model-summary {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 19px;
+    }
+
+    .model-summary p {
+      max-width: 510px;
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .result-chip {
+      flex: 0 0 auto;
+      padding: 8px 10px;
+      border: 1px solid #d7e5dd;
+      border-radius: 9px;
+      background: #f2f8f3;
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 46px minmax(160px, .88fr) 46px minmax(0, 1fr);
+      align-items: stretch;
+      gap: 7px;
+    }
+
+    .system-card, .component-card {
+      min-width: 0;
+      min-height: 178px;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+    }
+
+    .system-card.active { border-color: #8bc1aa; box-shadow: 0 0 0 3px #e8f3ed; transform: translateY(-2px); }
+    .system-card.blocked { border-color: #d99a8f; background: #fffaf8; }
+
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    .system-index {
+      display: grid;
+      width: 25px;
+      height: 25px;
+      place-items: center;
+      border-radius: 7px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .system-two .system-index { background: var(--orange-soft); color: var(--orange); }
+
+    .operation-tag {
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: #f0f2ee;
+      color: #6d7773;
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .system-card h3 { margin: 15px 0 5px; font-size: 12px; font-weight: 650; }
+    .system-card .detail { min-height: 30px; margin: 0; color: #7a8580; font-size: 10px; line-height: 1.45; }
+
+    .writes-line {
+      margin-top: 15px;
+      padding-top: 10px;
+      border-top: 1px solid #edf0eb;
+      color: #63706a;
+      font-family: var(--mono);
+      font-size: 9px;
+      line-height: 1.5;
+    }
+
+    .writes-line strong { color: var(--green); font-weight: 650; }
+
+    .connector {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #92a19a;
+    }
+
+    .connector span { position: relative; width: 100%; height: 1px; background: #bdc9c1; }
+    .connector span::after {
+      position: absolute;
+      top: -4px;
+      right: -1px;
+      width: 8px;
+      height: 8px;
+      border-top: 1px solid #7e9389;
+      border-right: 1px solid #7e9389;
+      content: "";
+      transform: rotate(45deg);
+    }
+
+    .component-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-color: #b7d4c6;
+      background: #f4f9f5;
+    }
+
+    .component-overline { color: var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+    .component-card h3 { margin: 8px 0 0; font-size: 13px; font-weight: 650; }
+
+    .velocity-value {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-top: 17px;
+      color: var(--green);
+      font-family: var(--mono);
+    }
+
+    .velocity-value output { font-size: 27px; letter-spacing: -.07em; }
+    .velocity-value span { color: #73847b; font-size: 10px; }
+
+    .component-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; color: #738078; font-size: 9px; }
+
+    .diagnostic {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-height: 49px;
+      margin-top: 14px;
+      padding: 11px 12px;
+      border: 1px solid #dce5dc;
+      border-radius: 10px;
+      background: #f6f8f3;
+      color: #5e6c65;
+      font-size: 10px;
+      line-height: 1.5;
+    }
+
+    .diagnostic[data-state="blocked"] { border-color: #eccbc4; background: var(--red-soft); color: #873c34; }
+    .diagnostic[data-state="done"] { border-color: #d0e5d8; background: var(--green-soft); color: #285e4c; }
+
+    .diagnostic-mark {
+      display: grid;
+      width: 17px;
+      height: 17px;
+      flex: 0 0 auto;
+      place-items: center;
+      border-radius: 50%;
+      background: #e2e8e0;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .diagnostic[data-state="blocked"] .diagnostic-mark { background: #f3d2ca; }
+    .diagnostic[data-state="done"] .diagnostic-mark { background: #cfe8d9; }
+
+    .trace {
+      margin-top: 18px;
+      padding: 14px 15px;
+      border: 1px solid #e1e6df;
+      border-radius: 11px;
+      background: #f7f8f4;
+    }
+
+    .trace-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+    .trace-head h3 { margin: 0; color: #63706a; font-size: 10px; font-weight: 650; }
+    .trace-head span { color: #89928e; font-family: var(--mono); font-size: 9px; }
+
+    .trace-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+    .trace-list li {
+      display: grid;
+      grid-template-columns: 18px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      color: #58655f;
+      font-size: 10px;
+    }
+
+    .trace-no { color: #9aa39d; font-family: var(--mono); font-size: 9px; }
+    .trace-value { color: var(--ink); font-family: var(--mono); font-size: 10px; }
+    .trace-list li.pending { color: #9aa39d; }
+
+    .code-panel {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      margin-top: 14px;
+      overflow: hidden;
+      border: 1px solid #e2e7e1;
+      border-radius: 11px;
+      background: #e2e7e1;
+    }
+
+    .code-snippet { min-width: 0; padding: 12px 14px; background: #fbfcf8; }
+    .code-title { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: #69756f; font-size: 9px; }
+    pre { overflow: auto; margin: 0; color: #34443d; font: 9px/1.6 var(--mono); white-space: pre-wrap; }
+    .token-type { color: #456ca2; }
+    .token-write { color: #167154; }
+    .token-call { color: #b35c37; }
+
+    .footer-note {
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      margin-top: 16px;
+      color: #7b8580;
+      font-size: 10px;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 880px) {
+      body { padding: 25px 16px 32px; }
+      .workspace { grid-template-columns: 1fr; }
+      .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+      .controls .panel-heading, .controls .check-row, .controls .button-row, .controls .control-note { grid-column: 1 / -1; }
+      .control-group { margin-top: 13px; }
+    }
+
+    @media (max-width: 620px) {
+      body { padding: 20px 12px 28px; }
+      .masthead { margin-bottom: 30px; }
+      .intro { margin-bottom: 22px; }
+      .lede { font-size: 13px; }
+      .controls { display: block; }
+      .mode-bar { align-items: flex-start; flex-direction: column; }
+      .tabs { width: 100%; }
+      .tab { flex: 1; padding: 0 5px; }
+      .demo-body { padding: 15px; }
+      .model-summary { flex-direction: column; gap: 10px; }
+      .flow { grid-template-columns: 1fr; gap: 8px; }
+      .system-card, .component-card { min-height: auto; }
+      .component-card { gap: 12px; }
+      .velocity-value { margin-top: 10px; }
+      .connector { min-height: 20px; transform: rotate(90deg); }
+      .connector span { width: 24px; }
+      .code-panel { grid-template-columns: 1fr; }
+      .footer-note { flex-direction: column; gap: 6px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark">E</span><span>NSSLC · ECS LAB</span></div>
+      <span class="version-pill">System collaboration / 01</span>
+    </header>
+
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Shared component · ordered writes</p>
+      <h1 id="page-title">两个系统，写同一份组件</h1>
+      <p class="lede">输入系统先更新速度，阻力系统读取这个结果并再次写回。调整执行顺序，观察同一份权威组件如何得到不同结果。</p>
+    </section>
+
+    <section class="workspace" aria-label="组件协作演示">
+      <aside class="panel controls" aria-labelledby="controls-title">
+        <div class="panel-heading">
+          <h2 id="controls-title">模拟参数</h2>
+          <span class="tiny-label">one tick</span>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="initial-velocity"><span>初始水平速度</span><output id="initial-output" for="initial-velocity">4.0</output></label>
+          <input id="initial-velocity" type="range" min="0" max="12" step="0.5" value="4">
+          <div class="range-ends"><span>0</span><span>12</span></div>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="impulse"><span>输入系统增加</span><output id="impulse-output" for="impulse">+3.0</output></label>
+          <input id="impulse" type="range" min="0" max="8" step="0.5" value="3">
+          <div class="range-ends"><span>0</span><span>+8</span></div>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="drag"><span>阻力倍率</span><output id="drag-output" for="drag">×0.50</output></label>
+          <input id="drag" type="range" min="0.1" max="1" step="0.05" value="0.5">
+          <div class="range-ends"><span>×0.10</span><span>×1.00</span></div>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="order"><span>系统执行顺序</span></label>
+          <select class="order-select" id="order">
+            <option value="input-first">输入 → 阻力</option>
+            <option value="drag-first">阻力 → 输入</option>
+          </select>
+        </div>
+
+        <label class="check-row" for="dependency">
+          <input id="dependency" type="checkbox" checked>
+          <span class="check-copy">
+            <strong>声明速度的同 tick 依赖</strong>
+            <span>阻力系统读取输入系统刚写入的 VelocityComponent</span>
+          </span>
+        </label>
+
+        <div class="button-row">
+          <button class="button button-primary" id="run-button" type="button">运行一帧</button>
+          <button class="button button-secondary" id="reset-button" type="button">重置</button>
+        </div>
+
+        <p class="control-note">页面用数值模型模拟调度结果，展示 Arch.System 的显式分组顺序与 NSSLC 的依赖声明差异。</p>
+      </aside>
+
+      <section class="panel demo" aria-label="调度对比">
+        <div class="mode-bar">
+          <div class="tabs" role="tablist" aria-label="选择调度方式">
+            <button class="tab" id="arch-tab" type="button" role="tab" aria-selected="true" aria-controls="demo-view">Arch.System Group</button>
+            <button class="tab" id="nsslc-tab" type="button" role="tab" aria-selected="false" aria-controls="demo-view">NSSLC 协作图</button>
+          </div>
+          <div class="tick-status"><span class="status-dot ready" id="status-dot"></span><span id="status-text">READY · 尚未运行</span></div>
+        </div>
+
+        <div class="demo-body" id="demo-view" role="tabpanel" aria-labelledby="arch-tab">
+          <div class="model-summary">
+            <div>
+              <h2 id="mode-title">Group 按注册顺序调用系统</h2>
+              <p id="mode-description">当前顺序是输入 → 阻力。Group 负责按给定顺序运行，顺序由组合根指定。</p>
+            </div>
+            <span class="result-chip" id="plan-chip">ORDER · A → B</span>
+          </div>
+
+          <div class="flow" aria-label="两个系统协作读写速度组件">
+            <article class="system-card system-one" id="input-card">
+              <div class="card-top"><span class="system-index">A</span><span class="operation-tag">READ + WRITE</span></div>
+              <h3>InputImpulseSystem</h3>
+              <p class="detail">把玩家输入转换为水平速度增量</p>
+              <div class="writes-line">writes <strong>VelocityComponent</strong></div>
+            </article>
+
+            <div class="connector" aria-hidden="true"><span></span></div>
+
+            <article class="component-card" aria-label="共享组件 VelocityComponent">
+              <div>
+                <span class="component-overline">shared component</span>
+                <h3>VelocityComponent</h3>
+              </div>
+              <div class="velocity-value"><output id="velocity-value">4.00</output><span>vx</span></div>
+              <div class="component-meta"><span id="component-phase">initial state</span><span>one owner</span></div>
+            </article>
+
+            <div class="connector" aria-hidden="true"><span></span></div>
+
+            <article class="system-card system-two" id="drag-card">
+              <div class="card-top"><span class="system-index">B</span><span class="operation-tag">READ + WRITE</span></div>
+              <h3>DragSystem</h3>
+              <p class="detail">读取当前速度，再应用阻力倍率</p>
+              <div class="writes-line">reads / writes <strong>VelocityComponent</strong></div>
+            </article>
+          </div>
+
+          <div class="diagnostic" id="diagnostic" data-state="ready" role="status" aria-live="polite">
+            <span class="diagnostic-mark" id="diagnostic-mark">i</span>
+            <span id="diagnostic-text">两套调度都操作同一个 VelocityComponent。点击“运行一帧”查看系统顺序如何影响结果。</span>
+          </div>
+
+          <section class="trace" aria-labelledby="trace-title">
+            <div class="trace-head"><h3 id="trace-title">本帧写入记录</h3><span id="trace-order">WAITING</span></div>
+            <ol class="trace-list" id="trace-list">
+              <li class="pending"><span class="trace-no">00</span><span>等待运行</span><span class="trace-value">—</span></li>
+            </ol>
+          </section>
+
+          <div class="code-panel" aria-label="系统与依赖声明示意">
+            <div class="code-snippet">
+              <div class="code-title"><span>System A</span><span>WRITE</span></div>
+              <pre>vx += inputImpulse;
+World.Get&lt;<span class="token-type">VelocityComponent</span>&gt;(entity)
+    = velocity with { X = vx };</pre>
+            </div>
+            <div class="code-snippet">
+              <div class="code-title"><span>System B</span><span>READ → WRITE</span></div>
+              <pre>vx = velocity.X * drag;
+World.Get&lt;<span class="token-type">VelocityComponent</span>&gt;(entity)
+    = velocity with { X = vx };</pre>
+            </div>
+          </div>
+
+          <div class="footer-note">
+            <span>组件是两次系统调用之间共享的权威状态。</span>
+            <span id="footer-mode">Group 不会根据读写集自动推导顺序。</span>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const initialVelocity = document.querySelector("#initial-velocity");
+    const impulse = document.querySelector("#impulse");
+    const drag = document.querySelector("#drag");
+    const order = document.querySelector("#order");
+    const dependency = document.querySelector("#dependency");
+    const runButton = document.querySelector("#run-button");
+    const resetButton = document.querySelector("#reset-button");
+    const archTab = document.querySelector("#arch-tab");
+    const nsslcTab = document.querySelector("#nsslc-tab");
+    const inputCard = document.querySelector("#input-card");
+    const dragCard = document.querySelector("#drag-card");
+    const velocityValue = document.querySelector("#velocity-value");
+    const componentPhase = document.querySelector("#component-phase");
+    const statusDot = document.querySelector("#status-dot");
+    const statusText = document.querySelector("#status-text");
+    const diagnostic = document.querySelector("#diagnostic");
+    const diagnosticMark = document.querySelector("#diagnostic-mark");
+    const diagnosticText = document.querySelector("#diagnostic-text");
+    const traceList = document.querySelector("#trace-list");
+    const traceOrder = document.querySelector("#trace-order");
+    const planChip = document.querySelector("#plan-chip");
+    const modeTitle = document.querySelector("#mode-title");
+    const modeDescription = document.querySelector("#mode-description");
+    const footerMode = document.querySelector("#footer-mode");
+    const demoView = document.querySelector("#demo-view");
+    let activeMode = "arch";
+    let hasRun = false;
+
+    function format(value) {
+      return Number(value).toFixed(2);
+    }
+
+    function updateParameterLabels() {
+      document.querySelector("#initial-output").value = Number(initialVelocity.value).toFixed(1);
+      document.querySelector("#impulse-output").value = `+${Number(impulse.value).toFixed(1)}`;
+      document.querySelector("#drag-output").value = `×${Number(drag.value).toFixed(2)}`;
+      if (!hasRun) {
+        inputCard.classList.remove("active");
+        dragCard.classList.remove("active");
+        velocityValue.value = format(initialVelocity.value);
+      }
+    }
+
+    function setMode(mode) {
+      activeMode = mode;
+      const isArch = mode === "arch";
+      archTab.setAttribute("aria-selected", String(isArch));
+      nsslcTab.setAttribute("aria-selected", String(!isArch));
+      demoView.setAttribute("aria-labelledby", isArch ? "arch-tab" : "nsslc-tab");
+      modeTitle.textContent = isArch
+        ? "Group 按注册顺序调用系统"
+        : "协作图检查读写依赖后编译顺序";
+      modeDescription.textContent = isArch
+        ? "当前顺序是输入 → 阻力。Group 负责按给定顺序运行，顺序由组合根指定。"
+        : "系统 B 声明读取本 tick 的 VelocityComponent，编译结果要求 A 先于 B。"
+      footerMode.textContent = isArch
+        ? "Group 不会根据读写集自动推导顺序。"
+        : "依赖声明缺失时，计划不能证明这次写入顺序。";
+      updateState();
+    }
+
+    function updateState() {
+      const inputFirst = order.value === "input-first";
+      const validGraph = dependency.checked && inputFirst;
+      if (activeMode === "nsslc") {
+        planChip.textContent = validGraph ? "PLAN · A → B" : "PLAN · REJECTED";
+      } else {
+        planChip.textContent = inputFirst ? "ORDER · A → B" : "ORDER · B → A";
+      }
+
+      if (activeMode === "nsslc" && !dependency.checked) {
+        setStatus("blocked", "DIAGNOSTIC · 缺少依赖声明");
+        setDiagnostic("blocked", "!", "协作图无法证明 B 读取的是 A 本 tick 写入的值，拒绝执行这份未声明的顺序。");
+      } else if (activeMode === "nsslc" && !inputFirst) {
+        setStatus("blocked", "DIAGNOSTIC · 顺序违反依赖");
+        setDiagnostic("blocked", "!", "当前顺序把 B 放在 A 前面，与 B 对 VelocityComponent 的同 tick 读取要求冲突。");
+      } else if (hasRun) {
+        setStatus("ready", "COMPLETE · 本帧已运行");
+      } else {
+        setStatus("ready", activeMode === "arch" ? "READY · 尚未运行" : "READY · 依赖已满足");
+        setDiagnostic("ready", "i", activeMode === "arch"
+          ? "两套调度都操作同一个 VelocityComponent。点击“运行一帧”查看系统顺序如何影响结果。"
+          : "A 写入 VelocityComponent，B 声明读取并写回。协作图因此把 A 排在 B 前面。");
+      }
+
+      if (!hasRun) {
+        velocityValue.value = format(initialVelocity.value);
+        componentPhase.textContent = "initial state";
+        traceOrder.textContent = "WAITING";
+        traceList.innerHTML = "<li class=\"pending\"><span class=\"trace-no\">00</span><span>等待运行</span><span class=\"trace-value\">—</span></li>";
+      }
+    }
+
+    function setStatus(kind, message) {
+      statusDot.className = `status-dot ${kind}`;
+      statusText.textContent = message;
+    }
+
+    function setDiagnostic(state, mark, message) {
+      diagnostic.dataset.state = state;
+      diagnosticMark.textContent = mark;
+      diagnosticText.textContent = message;
+    }
+
+    function appendTrace(number, label, value) {
+      const item = document.createElement("li");
+      const step = document.createElement("span");
+      const description = document.createElement("span");
+      const result = document.createElement("span");
+      step.className = "trace-no";
+      result.className = "trace-value";
+      step.textContent = number;
+      description.textContent = label;
+      result.textContent = `vx = ${format(value)}`;
+      item.append(step, description, result);
+      traceList.append(item);
+    }
+
+    function runFrame() {
+      const inputFirst = order.value === "input-first";
+      if (activeMode === "nsslc" && (!dependency.checked || !inputFirst)) {
+        hasRun = false;
+        updateState();
+        return;
+      }
+
+      hasRun = true;
+      const start = Number(initialVelocity.value);
+      const added = Number(impulse.value);
+      const multiplier = Number(drag.value);
+      const afterInput = start + added;
+      const afterDrag = start * multiplier;
+      const finalVelocity = inputFirst ? afterInput * multiplier : afterDrag + added;
+      const orderedCards = inputFirst ? [inputCard, dragCard] : [dragCard, inputCard];
+
+      inputCard.classList.remove("active");
+      dragCard.classList.remove("active");
+      for (const card of orderedCards) {
+        card.classList.add("active");
+      }
+
+      velocityValue.value = format(finalVelocity);
+      componentPhase.textContent = inputFirst ? "written by A → B" : "written by B → A";
+      traceList.replaceChildren();
+      appendTrace("00", "初始速度", start);
+      appendTrace("01", inputFirst ? "A · 输入增加" : "B · 阻力衰减", inputFirst ? afterInput : afterDrag);
+      appendTrace("02", inputFirst ? "B · 应用阻力" : "A · 输入增加", finalVelocity);
+      traceOrder.textContent = inputFirst ? "A → B" : "B → A";
+
+      if (activeMode === "arch") {
+        setStatus("ready", "COMPLETE · Group 已运行");
+        setDiagnostic("done", "✓", `Group 按当前顺序执行完成。VelocityComponent 的最终 vx 为 ${format(finalVelocity)}。`);
+      } else {
+        setStatus("ready", "COMPLETE · 依赖计划已运行");
+        setDiagnostic("done", "✓", `计划满足 A → B 的数据依赖。两个系统按顺序写入同一个组件，最终 vx 为 ${format(finalVelocity)}。`);
+      }
+    }
+
+    function reset() {
+      hasRun = false;
+      inputCard.classList.remove("active");
+      dragCard.classList.remove("active");
+      updateParameterLabels();
+      updateState();
+    }
+
+    for (const slider of [initialVelocity, impulse, drag]) {
+      slider.addEventListener("input", () => {
+        hasRun = false;
+        updateParameterLabels();
+        updateState();
+      });
+    }
+
+    order.addEventListener("change", () => {
+      hasRun = false;
+      updateState();
+    });
+    dependency.addEventListener("change", () => {
+      hasRun = false;
+      updateState();
+    });
+    archTab.addEventListener("click", () => setMode("arch"));
+    nsslcTab.addEventListener("click", () => setMode("nsslc"));
+    runButton.addEventListener("click", runFrame);
+    resetButton.addEventListener("click", reset);
+
+    updateParameterLabels();
+    updateState();
+  </script>
+</body>
+</html>

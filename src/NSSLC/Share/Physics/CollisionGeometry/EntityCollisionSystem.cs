@@ -30,17 +30,17 @@ public sealed class EntityCollisionSystem
       {
         SpatialBody<TEntity> second = bodies[secondIndex];
         if (TryGetContact(
-                first.Snapshot.Location,
-                first.Snapshot.Collider,
+                first.Location,
+                first.Collider,
                 first.Collision,
-                second.Snapshot.Location,
-                second.Snapshot.Collider,
+                second.Location,
+                second.Collider,
                 second.Collision,
                 out EntityCollisionContact contact))
         {
           contacts.Add(new SpatialContactPair<TEntity>(
-              first.Snapshot.Entity,
-              second.Snapshot.Entity,
+              first.Entity,
+              second.Entity,
               contact));
         }
       }

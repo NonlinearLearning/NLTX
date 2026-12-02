@@ -17,6 +17,7 @@ namespace Terraria.Unshared.World;
 public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTickContext> {
   private readonly IWorldTileReader _tileReader;
   private readonly IWorldInteractionWorld _world;
+  private readonly WorldDropFactQueueComponent _drops;
 
   public WorldInteractionSystem(
       ArchWorld ecsWorld,
@@ -27,6 +28,7 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
     ArgumentNullException.ThrowIfNull(world);
     _tileReader = tileReader;
     _world = world;
+    _drops = WorldDropFactQueue.Ensure(ecsWorld);
   }
 
   /// <summary>
@@ -35,6 +37,8 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
   /// <remarks>
   /// Register this system in the last segment before the barrier when the request should be
   /// applied after simulation. No entity or component structure is changed by this method.
+  /// 结果是本次调用的局部值：先按它派发掉落，再转成实体结果槽。系统上不保留"上一次结果"，
+  /// 否则连续处理拆除、读格或拒绝时，后一次会继承前一次的掉落。
   /// </remarks>
   public override void Update(in EcsServerTickContext context) {
     long tick = context.Tick;
@@ -51,11 +55,28 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
             return;
           }
 
-          result = request.Tick == tick
-              ? ProcessRequest(entity, in request)
+          if (request.Tick != tick) {
+            result = WorldInteractionResultComponent.Rejected(
+                in request,
+                "The world request does not belong to the current server tick.");
+            request.MarkConsumed();
+            return;
+          }
+
+          (WorldInteractionResult outcome, WorldTileState tile) =
+              ProcessRequest(entity, in request);
+          if (outcome.Succeeded && outcome.DropItemType > 0) {
+            _drops.Record(new WorldDropFact(
+                request.Coordinate,
+                outcome.DropItemType,
+                outcome.DropStack));
+          }
+
+          result = outcome.Succeeded
+              ? WorldInteractionResultComponent.Success(in request, tile)
               : WorldInteractionResultComponent.Rejected(
                   in request,
-                  "The world request does not belong to the current server tick.");
+                  outcome.Failure ?? "The world rejected the operation.");
           request.MarkConsumed();
         });
   }
@@ -131,7 +152,7 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
     return WorldInteractionPermissionRules.IsKnown(capability.Permissions);
   }
 
-  private WorldInteractionResultComponent ProcessRequest(
+  private (WorldInteractionResult Outcome, WorldTileState Tile) ProcessRequest(
       ArchEntity entity,
       in WorldInteractionRequestComponent request) {
     WorldInteractionPermission permission =
@@ -139,40 +160,31 @@ public sealed class WorldInteractionSystem : BaseSystem<ArchWorld, EcsServerTick
 
     if (permission == WorldInteractionPermission.None ||
         !TryAcquire(entity, permission, out WorldInteractionAccess access)) {
-      return WorldInteractionResultComponent.Rejected(
-          in request,
-          "The entity does not have permission for the requested world operation.");
+      return (
+          WorldInteractionResult.Rejected(
+              "The entity does not have permission for the requested world operation."),
+          default);
     }
 
     switch (request.Operation) {
       case WorldInteractionOperation.ReadTile:
         if (TryReadTile(access, request.Coordinate, out WorldTileState tile)) {
-          return WorldInteractionResultComponent.Success(in request, tile);
+          return (WorldInteractionResult.Success(), tile);
         }
 
-        return WorldInteractionResultComponent.Rejected(
-            in request,
-            "The world rejected the tile read request.");
+        return (
+            WorldInteractionResult.Rejected("The world rejected the tile read request."),
+            default);
       case WorldInteractionOperation.BreakTile:
-        return ToComponentResult(request, TryBreakTile(access, request.Coordinate));
+        return (TryBreakTile(access, request.Coordinate), default);
       case WorldInteractionOperation.PlaceTile:
-        return ToComponentResult(
-            request,
-            TryPlaceTile(access, request.Coordinate, request.TileType, request.Style));
+        return (
+            TryPlaceTile(access, request.Coordinate, request.TileType, request.Style),
+            default);
       default:
-        return WorldInteractionResultComponent.Rejected(
-            in request,
-            "The requested world operation is not supported.");
+        return (
+            WorldInteractionResult.Rejected("The requested world operation is not supported."),
+            default);
     }
-  }
-
-  private static WorldInteractionResultComponent ToComponentResult(
-      in WorldInteractionRequestComponent request,
-      WorldInteractionResult operationResult) {
-    return operationResult.Succeeded
-        ? WorldInteractionResultComponent.Success(in request)
-        : WorldInteractionResultComponent.Rejected(
-            in request,
-            operationResult.Failure ?? "The world rejected the operation.");
   }
 }

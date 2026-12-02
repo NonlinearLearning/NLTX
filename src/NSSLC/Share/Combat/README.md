@@ -3,8 +3,9 @@
 Combat owns local authoritative damage admission, deterministic calculation and target Life commits.
 Player, NPC and Projectile adapters append the same `CombatAttackIntent`; the shared
 `CombatAttackRequestSystem` produces the same `DamageRequest`; only
-`DamageCommitSystem` writes the target `LifeComponent` for damage. Projectile penetration, hit
-immunity and termination remain Projectile state, and Player/NPC behavior or resource changes remain
+`DamageCommitSystem` writes the target `LifeComponent` for damage. Interaction budget, per-target
+contact immunity and entity termination are Physics/Entity state (see
+`Share/Physics/Interaction` and `Share/Entity`), and Player/NPC behavior or resource changes remain
 with their respective result consumers.
 
 ```text
@@ -31,7 +32,7 @@ combined.
 
 无敌语义只有一份实现：`DamageImmunityQuery.Check(world, target, attacker, channel, tick, damageType)`，
 纯只读，返回 `DamageRejectionReason`。伤害裁决（Commit 阶段的 `CombatDamageSystem`）与投射物预检
-（Simulation 阶段的 `ProjectileDamageRequestSystem`）都调它，两个门禁不会漂移。预检只减少请求，
+（Simulation 阶段的 `PhysicsEntityResponseSystem`）都调它，两个门禁不会漂移。预检只减少请求，
 裁决才是权威——"仅预检"算缺陷。
 
 四层状态与参考端对应关系：
@@ -41,7 +42,7 @@ combined.
 | 受击窗口 | 玩家 | `ImmunityWindowComponent`：每通道一个到期戳 `long[6]` | 6 个伤害通道（`ImmunityChannel`） |
 | 攻击者免疫 | NPC | `AttackerImmunityComponent`：稀疏表 `EntityRuntimeHandle → untilTick` | 攻击者句柄（带 generation） |
 | 永久不可受击 | 任意 | `DamageImmunityComponent` | 无 |
-| 弹体自免疫 | 投射物 | `ProjectileHitImmunityStateComponent` | 弹体 × 目标 |
+| 自免疫窗口 | 任意接触响应实体 | `PhysicsContactImmunityStateComponent` | 主体 × 目标 |
 
 时间表示是**到期戳**而不是剩余计数：`Grant(channel, tick, duration)` 置 `_untilTick = tick + duration`，
 `IsActive(channel, t)` 在 `t < _untilTick` 时为真。边界惯例因此是「授予于 N、时长 D，
@@ -50,7 +51,7 @@ N..N+D-1 全部生效、N+D 起放行」，受保护的 tick 数恰好是 D。�
 
 严格小于而不是小于等于还有一个必要条件：tick 从 0 起算，而 0 同时是「未激活」哨兵。
 用 `t <= _untilTick` 会让从未授予过窗口的实体在 tick 0 被判成激活，把该帧所有伤害吞掉。
-`AttackerImmunityComponent` 与 `ProjectileHitImmunityStateComponent` 用同一口径。
+`AttackerImmunityComponent` 与 `PhysicsContactImmunityStateComponent` 用同一口径。
 
 时长由**减伤后的实际伤害**反推，不是常量：`ImmunityDurationPolicy.ForHit` 给 PvP 8 tick、
 擦伤 1 点 20 tick、其余 40 tick（长无敌变体翻倍）。`longInvince` 参数恒为 `false`——
@@ -110,9 +111,8 @@ attacker's Life or recursively enqueue damage.
 ## Runtime Identity
 
 `EntityRuntimeRegistry` in the shared Entity domain allocates and resolves world-scoped handles for
-all entity kinds. `ProjectileRuntimeRegistry` wraps the shared mapping and adds only Projectile
-termination history. It must use the same `EntityRuntimeRegistry` instance passed to Combat and
-Player/NPC adapters.
+all entity kinds. There is no projectile-specific registry: projectile spawn, termination and
+combat all take the same `EntityRuntimeRegistry` instance passed to Combat and Player/NPC adapters.
 
 `CombatSystemRegistration.Create` registers projectile contact capture in Simulation, converts the
 append-only attack-intent buffer at the Commit boundary, resolves damage and then runs source result

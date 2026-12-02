@@ -4,6 +4,7 @@ using Terraria.Network;
 using Terraria.Unshared.Chat;
 using Terraria.Unshared.EntitySpawn;
 using Terraria.Unshared.World;
+using Terraria.Share.Ai;
 using Terraria.Share.Attributes;
 using Terraria.Share.Combat;
 using Terraria.Share.Emission;
@@ -29,7 +30,7 @@ namespace Terraria.Server;
 /// registration fails loudly here instead of silently changing the tick.
 /// <para>
 /// Why a table exists at all: the execution order is produced by the composition root, and no test
-/// project can build the real 50 systems (they need a loaded world, a listening socket and content
+/// project can build the real 47 systems (they need a loaded world, a listening socket and content
 /// catalogs). The table lets a verification project assert the sequence offline, while the server
 /// keeps the table and the code from drifting apart.
 /// </para>
@@ -45,29 +46,35 @@ namespace Terraria.Server;
 /// </remarks>
 public static class EcsServerRegistrationOrder
 {
-  /// <summary>The 7 systems that run first, before anything else in the tick.</summary>
+  /// <summary>The 5 systems that run first, before anything else in the tick.</summary>
+  /// <remarks>
+  /// 段内顺序即执行序，所以这两条队列必须按生产→消费排列：<c>EmissionDrain</c> 写
+  /// <c>EntitySpawnQueueComponent</c>，<c>EntitySpawnRequest</c> 读它，生成排空排在发射排空之前
+  /// 会让请求停在队列里、在下一次入队时被 <c>BeginTick</c> 清掉。这条与
+  /// <see cref="DataFlow" /> 的 Edge 方向一致，不再各自表述一套顺序。
+  /// </remarks>
   public static readonly IReadOnlyList<ComponentSystemType> Preparation =
       Array.AsReadOnly(
       [
           ComponentSystemType.CommunicationIngressPreparation,
           ComponentSystemType.CommunicationSessionTick,
-          ComponentSystemType.CombatProjectileSpawn,
-          ComponentSystemType.CombatProjectileTargetAcquisition,
-          ComponentSystemType.CombatProjectileAiMovement,
-          ComponentSystemType.ProjectileItemUseSpawn,
-          ComponentSystemType.CombatProjectileEmissionDrain,
+          ComponentSystemType.ItemUseEmission,
+          ComponentSystemType.EmissionDrain,
+          ComponentSystemType.EntitySpawnRequest,
       ]);
 
-  /// <summary>The 24 simulation systems.</summary>
+  /// <summary>The 26 simulation systems.</summary>
   public static readonly IReadOnlyList<ComponentSystemType> Simulation =
       Array.AsReadOnly(
       [
           ComponentSystemType.PlayerInputApply,
+          ComponentSystemType.WorldInputApply,
+          ComponentSystemType.ItemInputApply,
           ComponentSystemType.LifeAttributeSynchronization,
-          ComponentSystemType.CombatPhysicsContactCapture,
-          ComponentSystemType.CombatProjectileTileResolution,
-          ComponentSystemType.CombatProjectileLifetime,
-          ComponentSystemType.CombatProjectileDamageRequest,
+          ComponentSystemType.PhysicsContactCapture,
+          ComponentSystemType.PhysicsTileResponse,
+          ComponentSystemType.EntityLifetime,
+          ComponentSystemType.PhysicsEntityResponse,
           ComponentSystemType.WorldTick,
           ComponentSystemType.ItemTick,
           ComponentSystemType.InventoryPickupRequest,
@@ -98,22 +105,23 @@ public static class EcsServerRegistrationOrder
           ComponentSystemType.CombatAttackerImmunity,
           ComponentSystemType.CombatAttackRequest,
           ComponentSystemType.CombatDamageRequest,
-          ComponentSystemType.CombatProjectileDamageResult,
+          ComponentSystemType.PhysicsContactReceipt,
           ComponentSystemType.CombatNpcResult,
           ComponentSystemType.CombatPlayerResult,
           ComponentSystemType.CombatPlayerDeathRespawn,
           ComponentSystemType.CombatLifeRestore,
-          ComponentSystemType.CombatProjectileTermination,
+          ComponentSystemType.EntityTermination,
           ComponentSystemType.NpcNetworkIdentity,
           ComponentSystemType.WorldInteractionCommit,
       ]);
 
-  /// <summary>The 4 systems that run after the barrier and may read what it created.</summary>
+  /// <summary>The 5 systems that run after the barrier and may read what it created.</summary>
   public static readonly IReadOnlyList<ComponentSystemType> Projection =
       Array.AsReadOnly(
       [
           ComponentSystemType.NetworkNpcProjection,
           ComponentSystemType.ChatNetworkProjection,
+          ComponentSystemType.PlayerInputProjection,
           ComponentSystemType.NetworkWorldProjection,
           ComponentSystemType.CommunicationOutboundProjection,
       ]);
@@ -139,45 +147,61 @@ public static class EcsServerRegistrationOrder
       new Dictionary<ComponentSystemType, (IReadOnlyList<Type> Reads, IReadOnlyList<Type> Writes)>
       {
           // ---- Preparation ----
+          // 准备节点只冻结本轮候选上界并排好候选项，不再直接写任何域队列；
+          // 域队列的写入发生在会话节点 Evaluate → Accept 之后。
           [ComponentSystemType.CommunicationIngressPreparation] = (
               [],
-              [typeof(PlayerInputRequestQueueComponent)]),
+              [typeof(CommunicationIngressCandidateBufferComponent)]),
           [ComponentSystemType.CommunicationSessionTick] = (
-              [typeof(PlayerInputRequestQueueComponent)],
-              [typeof(ChatMessageRequestQueueComponent)]),
-          [ComponentSystemType.CombatProjectileSpawn] = (
-              [typeof(ProjectileSpawnQueueComponent)],
+              [typeof(CommunicationIngressCandidateBufferComponent)],
+              [
+                  typeof(PlayerInputRequestQueueComponent),
+                  typeof(WorldInputRequestQueueComponent),
+                  typeof(ChatMessageRequestQueueComponent)
+              ]),
+          [ComponentSystemType.EntitySpawnRequest] = (
+              [typeof(EntitySpawnQueueComponent)],
               []),
-          [ComponentSystemType.CombatProjectileTargetAcquisition] = (
+          // 排空的是上一 tick 入队的事实：PlayerItemUse 在 Simulation 段，本系统在 Preparation 段。
+          // 队列无 tick 过滤，所以这是刻意的跨 tick 读，不能声明成同 tick Read。
+          [ComponentSystemType.ItemUseEmission] = (
               [],
-              [typeof(ProjectileTargetComponent)]),
-          [ComponentSystemType.CombatProjectileAiMovement] = (
-              [typeof(ProjectileTargetComponent)],
-              []),
-          [ComponentSystemType.ProjectileItemUseSpawn] = (
-              [typeof(PlayerItemUseFactQueueComponent)],
               [typeof(EmissionQueueComponent)]),
-          [ComponentSystemType.CombatProjectileEmissionDrain] = (
+          [ComponentSystemType.EmissionDrain] = (
               [typeof(EmissionQueueComponent)],
-              [typeof(ProjectileSpawnQueueComponent)]),
+              [typeof(EntitySpawnQueueComponent)]),
 
           // ---- Simulation ----
+          // 应用玩家输入的同时记下提交事实：投影与回执只读事实，不读原始请求。
           [ComponentSystemType.PlayerInputApply] = (
               [typeof(PlayerInputRequestQueueComponent)],
+              [typeof(PlayerInputCommitFactQueueComponent)]),
+          // 外部队列由通信协调层写入、本节点排空：同 tick 的读写必须成对声明，
+          // 否则依赖地块的碰撞/世界/空间步会读到旧地块。
+          [ComponentSystemType.WorldInputApply] = (
+              [typeof(WorldInputRequestQueueComponent)],
               []),
+          // 物品外部输入在 ItemTick 取快照之前提交；距离判断读本批已提交的玩家位置。
+          [ComponentSystemType.ItemInputApply] = (
+              [typeof(ItemInputRequestQueueComponent), typeof(PlayerInputCommitFactQueueComponent)],
+              []),
+          // 容量同步在段首，AttributeTick/BuffTick 在其后推进；同步读的是上一 tick 推进后的容量。
           [ComponentSystemType.LifeAttributeSynchronization] = (
-              [typeof(AttributeSetComponent)],
-              [typeof(LifeComponent)]),
-          [ComponentSystemType.CombatPhysicsContactCapture] = (
-              [typeof(LocationComponent), typeof(VelocityComponent)],
-              [typeof(PhysicsContactQueueComponent)]),
-          [ComponentSystemType.CombatProjectileTileResolution] = (
-              [typeof(TileContactQueueComponent)],
-              []),
-          [ComponentSystemType.CombatProjectileLifetime] = (
               [],
-              [typeof(ProjectileTerminationQueueComponent)]),
-          [ComponentSystemType.CombatProjectileDamageRequest] = (
+              [typeof(LifeComponent)]),
+          // 接触捕获在段前段，位置求解在段末；捕获只读上一 tick 求解后的位置与碰撞体，
+          // 不读速度——速度只喂给运动求解。
+          [ComponentSystemType.PhysicsContactCapture] = (
+              [],
+              [typeof(PhysicsContactQueueComponent)]),
+          // SpatialSimulation 的 BeginCapture 会清空队列；本轮排空的是上一 tick 捕获的瓦片接触。
+          [ComponentSystemType.PhysicsTileResponse] = (
+              [],
+              []),
+          [ComponentSystemType.EntityLifetime] = (
+              [typeof(LifetimeStateComponent)],
+              [typeof(EntityTerminationQueueComponent)]),
+          [ComponentSystemType.PhysicsEntityResponse] = (
               [typeof(PhysicsContactQueueComponent)],
               [typeof(CombatAttackIntentQueueComponent)]),
           // 世界时钟与液体推进不读写任何组件：本 tick 没有可声明的数据流。
@@ -205,8 +229,10 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.NpcAiIntent] = (
               [],
               [typeof(NpcBehaviorStateComponent)]),
+          // 移动分派读行为身份键，不读 Phase 反推身份。身份组件只在实体创建时写入，
+          // 本 tick 没有生产者，因此这条读声明不产生数据边，只保持与系统查询一致。
           [ComponentSystemType.NpcMovementIntent] = (
-              [typeof(NpcBehaviorStateComponent)],
+              [typeof(NpcBehaviorStateComponent), typeof(AiBehaviorSelectionComponent)],
               []),
           [ComponentSystemType.GravityTick] = (
               [],
@@ -214,8 +240,9 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.AttributeTick] = (
               [],
               [typeof(AttributeSetComponent)]),
+          // 准入读属性集；BuffTick 在其后推进/移除 Buff 贡献，所以这是上一 tick 的结果。
           [ComponentSystemType.BuffApply] = (
-              [typeof(AttributeSetComponent)],
+              [],
               []),
           [ComponentSystemType.BuffTick] = (
               [],
@@ -255,7 +282,7 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.CombatDamageRequest] = (
               [typeof(CombatDamageRequestQueueComponent)],
               [typeof(CombatDamageResultQueueComponent)]),
-          [ComponentSystemType.CombatProjectileDamageResult] = (
+          [ComponentSystemType.PhysicsContactReceipt] = (
               [typeof(CombatDamageResultQueueComponent)],
               []),
           [ComponentSystemType.CombatNpcResult] = (
@@ -264,14 +291,15 @@ public static class EcsServerRegistrationOrder
           [ComponentSystemType.CombatPlayerResult] = (
               [typeof(CombatDamageResultQueueComponent)],
               [typeof(LifeComponent)]),
+          // 死亡结算读 Life；CombatLifeRestore 紧随其后回血，复活回血必须在死亡结算之后。
           [ComponentSystemType.CombatPlayerDeathRespawn] = (
-              [typeof(LifeComponent)],
+              [],
               []),
           [ComponentSystemType.CombatLifeRestore] = (
               [typeof(LifeRestoreRequestQueueComponent)],
               [typeof(LifeComponent)]),
-          [ComponentSystemType.CombatProjectileTermination] = (
-              [typeof(ProjectileTerminationQueueComponent)],
+          [ComponentSystemType.EntityTermination] = (
+              [typeof(EntityTerminationQueueComponent)],
               []),
           [ComponentSystemType.NpcNetworkIdentity] = (
               [],
@@ -283,6 +311,9 @@ public static class EcsServerRegistrationOrder
           // ---- Projection（屏障之后）----
           [ComponentSystemType.NetworkNpcProjection] = (
               [],
+              []),
+          [ComponentSystemType.PlayerInputProjection] = (
+              [typeof(PlayerInputCommitFactQueueComponent)],
               []),
           [ComponentSystemType.ChatNetworkProjection] = (
               [typeof(ChatBroadcastQueueComponent)],
@@ -309,7 +340,7 @@ public static class EcsServerRegistrationOrder
   public static IReadOnlyList<ComponentSystemType> Declared { get; } = Flatten();
 
   /// <summary>Gets the expected number of production registrations.</summary>
-  public const int Count = 49;
+  public const int Count = 50;
 
   /// <summary>
   /// Proves that the server's effective schedule is exactly <see cref="Declared"/>.

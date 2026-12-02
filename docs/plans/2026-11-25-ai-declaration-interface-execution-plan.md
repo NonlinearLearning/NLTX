@@ -329,6 +329,9 @@ public interface INpcAiSnapshotContributor
    P3 不需要运行期按 profile 查声明：目录键是行为类型，锚点是能力角色，两者都不读
    `BehaviorId/ProfileId`。该组件因此只承担「实体是否加入 NPC AI」的组合契约（查询过滤器），
    不再作为声明键的候选；代码里没有任何字段读它。
+   **2026-12-01 重开**：本条「没有任何字段读它」的判断被推翻——移动分派改为只读
+   `BehaviorId` 识别身份，因此该组件同时是身份键。准入闸门的结论保留，身份职责由
+   [NPC AI 身份路由与禁用状态清理计划](2026-12-01-npc-ai-identity-disable-state-cleanup-plan.md) 承接。
 3. ~~**行为自持 `AiRequirements` 的收敛方式未定**~~ → **已定：构造函数注入**。`GuideAiBehavior(AiRequirements)` /
    `SlimeAiBehavior(AiRequirements)` 取代原来的 `private static AiRequirements Requirements`，读取契约只来自声明。
    选它而非「目录解析」的理由：目录解析在行为内部仍要查一次表，漂移只是被检查出来（运行期）；

@@ -15,14 +15,10 @@ namespace Terraria.Unshared.Projectiles;
 public sealed class ProjectileCompositionParameters
 {
   private bool _sealed;
-  private bool _movementAccelerationDeclared;
   private bool _movementModeDeclared;
   private bool _substepCountDeclared;
   private bool _tileCollisionDeclared;
   private bool _liquidDeclared;
-
-  /// <summary>转向加速度：由追踪族声明，由运动能力组件读取。</summary>
-  public float MovementAcceleration { get; private set; }
 
   /// <summary>移动模式：由重力族声明（受重力必须 Free，否则 Flight 跳过重力积分）。</summary>
   public MovementMode MovementMode { get; private set; } = MovementMode.Flight;
@@ -35,21 +31,6 @@ public sealed class ProjectileCompositionParameters
 
   /// <summary>液体交互开关：由液体族声明。</summary>
   public bool LiquidEnabled { get; private set; }
-
-  /// <summary>受影响液体类别：由液体族声明。</summary>
-  public LiquidContactFlags AffectedLiquids { get; private set; } = LiquidContactFlags.None;
-
-  public void DeclareMovementAcceleration(float acceleration)
-  {
-    if (!float.IsFinite(acceleration) || acceleration < 0f)
-    {
-      throw new ArgumentOutOfRangeException(nameof(acceleration));
-    }
-
-    EnsureWritable(nameof(MovementAcceleration), _movementAccelerationDeclared);
-    _movementAccelerationDeclared = true;
-    MovementAcceleration = acceleration;
-  }
 
   public void DeclareMovementMode(MovementMode mode)
   {
@@ -94,7 +75,6 @@ public sealed class ProjectileCompositionParameters
     EnsureWritable(nameof(LiquidEnabled), _liquidDeclared);
     _liquidDeclared = true;
     LiquidEnabled = enabled;
-    AffectedLiquids = affectedLiquids;
   }
 
   /// <summary>关闭写入面；此后再声明任何键都抛异常。</summary>

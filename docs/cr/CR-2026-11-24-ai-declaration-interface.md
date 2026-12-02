@@ -5,7 +5,7 @@
 | 文档 ID | CR-2026-11-24-ai-declaration-interface |
 | 逻辑域 | NPC / 共享 AI |
 | 产物类型 | 变更记录 |
-| 状态 | 已实施（P0–P4） |
+| 状态 | 已实施（P0–P4）；P3 顺序锚点与 P4 提交表已于 2026-11-28 被 [NPC 冗余数据模型清理](CR-2026-11-28-npc-redundant-data-model-cleanup.md) 删除 |
 | 日期 | 2026-11-24 |
 | canonical 路径 | docs/cr/CR-2026-11-24-ai-declaration-interface.md |
 | 上游依据 | [AI 声明接口收口执行计划](../plans/2026-11-25-ai-declaration-interface-execution-plan.md) |

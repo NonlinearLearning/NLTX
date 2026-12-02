@@ -18,4 +18,5 @@ public readonly record struct PlayerInputRequest(
     int ItemType = 0,
     int Stack = 0,
     byte Prefix = 0,
-    MovementIntent? Movement = null);
+    MovementIntent? Movement = null,
+    long IngressSequence = 0);

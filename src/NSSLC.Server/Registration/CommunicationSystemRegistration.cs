@@ -32,7 +32,9 @@ public static class CommunicationSystemRegistration
       CommunicationSessionIngress? ingress = null,
       ICommunicationSessionPlayerLifecycle? playerLifecycle = null,
       CommunicationIngressPreparationSystem? preparation = null,
-      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null)
+      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null,
+      ICommunicationIngressGateway? gateway = null,
+      IServerCoordinationIngress? coordination = null)
   {
     ArgumentNullException.ThrowIfNull(runtimeResolver);
     ArgumentNullException.ThrowIfNull(attackDefinitions);
@@ -51,7 +53,9 @@ public static class CommunicationSystemRegistration
         ingress,
         playerLifecycle,
         preparation,
-        outboundProjectionDependencies);
+        outboundProjectionDependencies,
+        gateway,
+        coordination);
   }
 
   public static IReadOnlyList<EcsServerSystemRegistration> Create(
@@ -69,7 +73,9 @@ public static class CommunicationSystemRegistration
       CommunicationSessionIngress? ingress,
       ICommunicationSessionPlayerLifecycle? playerLifecycle,
       CommunicationIngressPreparationSystem? preparation = null,
-      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null)
+      IEnumerable<ComponentSystemType>? outboundProjectionDependencies = null,
+      ICommunicationIngressGateway? gateway = null,
+      IServerCoordinationIngress? coordination = null)
   {
     ArgumentNullException.ThrowIfNull(world);
     ArgumentNullException.ThrowIfNull(packetHandler);
@@ -93,14 +99,24 @@ public static class CommunicationSystemRegistration
 
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.CommunicationSessionTick,
-        new CommunicationSessionTickSystem(world, packetHandler),reason: preparation is null
+        new CommunicationSessionTickSystem(
+            world,
+            packetHandler,
+            gateway,
+            coordination,
+            preparation),
+        reason: preparation is null
             ? null
             : "Ingress facts must be captured before session packet handling reads them."));
     if (preparation is not null)
     {
+      // 会话关闭走 CommitPendingClosures(commands)，里面是 commands.Destroy 与 DestroyPlayer：
+      // 这是结构写，必须申报，否则屏障一旦排在它之前，录进缓冲的销毁永远不会播放。
       registrations.Add(new EcsServerSystemRegistration(
           ComponentSystemType.CommunicationSessionCommit,
-          new CommunicationSessionCommitSystem(world, preparation)));
+          new CommunicationSessionCommitSystem(world, preparation),
+          reason: "Session closures are structural ECS writes played back at the Commit barrier.",
+          structurallyWrites: true));
     }
 
     registrations.Add(new EcsServerSystemRegistration(

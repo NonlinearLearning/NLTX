@@ -161,14 +161,15 @@ value = highest-priority Override, if any
 元素抗性 → 最终减伤 → 护盾吸收 → 实际生命伤害。`True` 伤害跳过防御、抗性和最终减伤，
 但当前仍经过护盾。
 
-护盾完全吸收时，Combat 回执的 `HasEffect` 为真而 `HasDamage` 为假；这允许 Projectile 等来源
+护盾完全吸收时，Combat 回执的 `HasEffect` 为真而 `HasDamage` 为假；这允许接触响应等来源
 消费一次有效命中，同时不会把护盾消耗误报为生命伤害。
 
-Projectile 命中边界只从属性取免疫窗口：`ProjectileHitImmunityTicks` 提供每目标免疫窗口的
-Tick 数。穿透上限不由属性承载——它来自内容族穿透 section 的上限，生成时快照进穿透预算组件，
-`Remaining = -1` 表示无限；`ProjectilePenetrationLimit` 这个键保留，但已经没有写入者与运行期
-读者。属性只提供数值结果，不保存目标关系、命中计数、免疫到期记录或终止状态；这些运行态分别由
-Projectile 免疫/穿透组件和生命周期系统维护。
+接触响应边界只从属性取免疫窗口：`ProjectileHitImmunityTicks` 提供每目标免疫窗口的 Tick 数。
+交互预算上限不由属性承载——它来自内容族穿透 section 的上限，生成时快照进共享
+`InteractionBudgetComponent`，`Remaining = -1` 表示无限；`ProjectilePenetrationLimit` 这个键保留，
+但已经没有写入者与运行期读者。属性只提供数值结果，不保存目标关系、命中计数、免疫到期记录或
+终止状态；这些运行态分别由 `Share/Physics/Interaction` 的预算账本与免疫窗口、
+以及 `Share/Entity` 的生命周期系统维护。
 
 ## 生命周期边界
 

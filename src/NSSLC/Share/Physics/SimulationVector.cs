@@ -9,7 +9,7 @@ namespace Terraria.Share.Physics;
 /// <c>Projectile/ProjectileSimulationSystem</c>（已于内容组合分解 P2 删除）、
 /// <c>Share/Physics/Liquid/LiquidSimulation</c>、
 /// <c>World/Solver/WorldTileMotionSolver</c> 四处；<c>MoveTowards</c> 见于
-/// <c>Projectile/ProjectileHomingAiBehavior</c> 与 <c>Share/SpatialSimulationSystem</c> 两处。
+/// <c>Share/SpatialSimulationSystem</c> 使用。
 ///
 /// 它们的语义是"所有参与模拟的向量都必须满足的最小性质"，属于物理域的公共前提，
 /// 因此集中在这里，而不是让每个使用者复制一份。公式保持与原来逐字符一致，

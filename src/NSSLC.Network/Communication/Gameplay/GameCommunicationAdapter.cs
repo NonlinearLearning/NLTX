@@ -325,7 +325,8 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
       throw new ArgumentOutOfRangeException(nameof(payload));
     }
 
-    // 玩家库存归 Share/玩家域所有：这里只提交槽位意图，不写入。
+    // 玩家库存归 Share/玩家域所有：这里只提交槽位意图，不写入、也不回显。
+    // 回显必须等库存真正提交之后由事实投影生成，否则被规则拒绝的写入也会"看起来成功"。
     PlayerInputs.Enqueue(new PlayerInputRequest(
         PlayerInputRequestKind.SetInventorySlot,
         Player: playerHandle,
@@ -333,12 +334,7 @@ public sealed class GameCommunicationAdapter : ICommunicationPacketHandler
         ItemType: itemType,
         Stack: stack,
         Prefix: prefix));
-    return [new OutboundPacketIntent(
-        [session.Epoch],
-        null,
-        SyncEquipmentMessageId,
-        payload.ToArray(),
-        CommitVersion.Initial)];
+    return Array.Empty<OutboundPacketIntent>();
   }
 
   private IReadOnlyList<OutboundPacketIntent> ApplyWorldItem(

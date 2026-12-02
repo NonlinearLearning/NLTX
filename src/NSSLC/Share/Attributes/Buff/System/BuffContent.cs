@@ -53,10 +53,8 @@ public static class BuffContent {
         new AttributeContribution(
             AttributeKind.LifeRegeneration, AttributeModifierOperation.Additive, 4f)
       ],
-      behaviors:
-      [
-          new BuffBehaviorContribution(BuffBehaviorKind.PeriodicHeal, periodTicks: 60, magnitude: 4)
-      ],
+      // 周期只在 PeriodicEffects 声明一处：以前 behaviors 里还写了一份同样的周期/强度，
+      // 两个循环按同一个 SourceId 覆盖同一字典项，只改一边就会悄悄失效。
       periodicEffects:
       [
           new BuffPeriodicEffect(BuffBehaviorKind.PeriodicHeal, periodTicks: 60, magnitude: 4)
@@ -67,10 +65,6 @@ public static class BuffContent {
       new BuffEffectId("buff.poison"),
       new BuffId("buff.poison"),
       durationTicks: 600,
-      behaviors:
-      [
-          new BuffBehaviorContribution(BuffBehaviorKind.DamageOverTime, periodTicks: 60, magnitude: 4)
-      ],
       periodicEffects:
       [
           new BuffPeriodicEffect(BuffBehaviorKind.DamageOverTime, periodTicks: 60, magnitude: 4)

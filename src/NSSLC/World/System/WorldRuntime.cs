@@ -227,9 +227,11 @@ public sealed class WorldRuntime :
       int dropItemType = WorldTileDropRules.TryGetDrop(current, out int itemType)
           ? itemType
           : 0;
-      RecordMutationUnsafe(coordinate, current, next, dropItemType);
+      RecordMutationUnsafe(coordinate, current, next);
       EnqueueLiquidNeighborsUnsafe(coordinate, urgent: true);
-      return WorldInteractionResult.Success();
+      // 掉落随操作结果返回，不写进地块变更表：合并可能把这次变更整条抵消，
+      // 但这次拆除真实掉过一份，调用方据此写一条 WorldDropFact。
+      return WorldInteractionResult.Success(dropItemType, dropItemType > 0 ? 1 : 0);
     }
   }
 
@@ -392,8 +394,7 @@ public sealed class WorldRuntime :
   private void RecordMutationUnsafe(
       WorldTileCoordinate coordinate,
       WorldTileState previous,
-      WorldTileState current,
-      int dropItemType = 0)
+      WorldTileState current)
   {
     if (!WorldMutationRules.IsRecordable(previous, current))
     {
@@ -408,13 +409,13 @@ public sealed class WorldRuntime :
         return;
       }
 
-      _pendingMutations[coordinate] = WorldMutationRules.Merge(existing, current, dropItemType);
+      _pendingMutations[coordinate] = WorldMutationRules.Merge(existing, current);
       return;
     }
 
     _pendingMutations.Add(
         coordinate,
-        WorldMutationRules.Create(coordinate, previous, current, dropItemType));
+        WorldMutationRules.Create(coordinate, previous, current));
   }
 
   public SpatialTileMotionResult Move(

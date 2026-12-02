@@ -732,7 +732,7 @@ Array.Sort(queryPortMethods, StringComparer.Ordinal);
 Array.Sort(projectionPortMethods, StringComparer.Ordinal);
 bool queryPortIsReadOnly = queryPortMethods.Length == 1 && queryPortMethods[0] == "TryGet";
 bool projectionPortOnlyDrains = projectionPortMethods.Length == 1 &&
-    projectionPortMethods[0] == "DrainMutations";
+    projectionPortMethods[0] == "DrainWorldMutations";
 Check(
     "invariant-single-writer-world-slot",
     queryPortIsReadOnly && projectionPortOnlyDrains,

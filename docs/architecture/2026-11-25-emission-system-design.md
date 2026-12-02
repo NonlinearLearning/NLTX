@@ -1,7 +1,13 @@
 # Emission 发射接缝设计
 
 - 日期：2026-11-25
-- 状态：proposed（设计已定稿，未实施）
+- 状态：partially-implemented（2026-11-28 复核：§3–§4 的 Emission 接缝已落地；本文 §6 文件表里的
+  `Projectile/ProjectileItemUseSpawnSystem.cs` 已在通用 owner 迁移 B1 中删除，物品使用的发射生产者
+  现为 `Share/Emission/ItemUseEmissionSystem.cs`；§5 的 AI 接管时序随 Projectile AI 删除批次作废。
+  2026-11-29 补正：§4 数据流里的 `ProjectileEmissionDrainProcessor` 与 `ProjectileSpawnRequestSystem` /
+  `ProjectileLifecycleSystem.TrySpawn` 三段已删除，实际链路为 `Share/Emission` 的
+  `EmissionSpawnProcessor` → `EntitySpawnRequest` → `EntitySpawnOwner`，且 `EmissionDrain` 必须排在
+  `EntitySpawnRequest` 之前，详见 [CR-2026-11-29](../cr/CR-2026-11-29-projectile-emission-seam-closure.md)）
 - 适用项目：`src/NSSLC/Terraria.Components.csproj`（`Terraria.Share.Emission`、`Terraria.Unshared.Projectiles`）、`src/NSSLC.Server`
 - 上游约束：[ECS 系统输入边界约束](../../Context/项目约束/ECS系统输入边界约束.md)、
   [ECS 文件组织设计约束](../../Context/架构约束/ECS文件组织设计约束.md)、

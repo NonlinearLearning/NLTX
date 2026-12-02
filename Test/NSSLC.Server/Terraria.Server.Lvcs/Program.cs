@@ -6,6 +6,8 @@ using Terraria.Share.Attributes;
 using Terraria.Share.Combat;
 using Terraria.Share.Entities;
 using Terraria.Share.Items;
+using Terraria.Share.Liquid;
+using Terraria.Share.Physics;
 using Terraria.Unshared.Projectiles;
 
 namespace Terraria.Server.Lvcs;
@@ -443,20 +445,19 @@ internal static class Program
       return;
     }
 
-    // 内容只以「配方 + 内容族 section」的形式存在：断言读 section 上的标量，
-    // 不再经融合聚合或策略值对象转述（P2/P3 删除了这两层）。
+    // 内容只以「配方 + 内容族 section」的形式存在：Projectile AI 已删除，
+    // 基础 section 只保留速度、生命周期、碰撞和伤害字段。
     ProjectileCatalog catalog = result.Value!;
     bool arrowFound = catalog.TryGet(new ProjectileId("wooden-arrow"), out ProjectileRecipe arrow);
     Check("projectile-arrow-found", arrowFound);
     Check(
-        "projectile-arrow-straight-and-single-hit",
+        "projectile-arrow-initial-speed-and-single-hit",
         arrowFound &&
             arrow.TryGetSection(out ProjectileBasicsSection arrowBasics) &&
-            arrowBasics.BehaviorId == new Terraria.Share.Ai.AiBehaviorId("Straight") &&
+            arrowBasics.InitialVelocity == new System.Numerics.Vector2(8f, 0f) &&
             arrow.TryGetSection(out ProjectilePenetrationSection arrowPenetration) &&
             arrowPenetration.MaximumHits == 1 &&
             !arrow.TryGetSection(out ProjectileBounceSection _) &&
-            !arrow.TryGetSection(out ProjectileHomingSection _) &&
             arrowBasics.DamageType == DamageType.Ranged &&
             arrowBasics.BaseDamage == 5 &&
             arrowBasics.AttackDefinitionId == new CombatAttackId("projectile.wooden-arrow"));
@@ -465,6 +466,18 @@ internal static class Program
         arrowFound &&
             arrow.TryGetSection(out ProjectileGravitySection arrowGravity) &&
             !arrowGravity.Enabled);
+    // 液体能力是空间协调器的无条件前置项：即使内容关闭液体，组合也必须携带能力组件；
+    // 开启时才额外要求接触状态件，且类别取自内容声明。
+    Check(
+        "projectile-arrow-liquid-capability",
+        arrowFound &&
+            arrow.TryGetSection(out ProjectileLiquidSection arrowLiquid) &&
+            arrowLiquid.Enabled &&
+            arrowLiquid.AffectedLiquids ==
+                (LiquidContactFlags.Water | LiquidContactFlags.Honey |
+                    LiquidContactFlags.Lava | LiquidContactFlags.Shimmer) &&
+            arrow.Composition.Provides(typeof(LiquidInteractionCapabilityComponent)) &&
+            arrow.Composition.Provides(typeof(LiquidContactComponent)));
     // P3 起穿透上限只有预算组件一个来源，属性侧不再写入：断言改为钉住 section 值。
     Check(
         "projectile-arrow-penetration-budget-value",
@@ -475,11 +488,10 @@ internal static class Program
 
     bool sparkFound = catalog.TryGet(new ProjectileId("homing-spark"), out ProjectileRecipe spark);
     Check(
-        "projectile-spark-homing",
+        "projectile-spark-initial-speed",
         sparkFound &&
-            spark.TryGetSection(out ProjectileHomingSection sparkHoming) &&
-            sparkHoming.TurnRate == 6f &&
-            sparkHoming.Range == 320f &&
+            spark.TryGetSection(out ProjectileBasicsSection sparkBasics) &&
+            sparkBasics.InitialVelocity == new System.Numerics.Vector2(6f, 0f) &&
             spark.TryGetSection(out ProjectilePenetrationSection sparkPenetration) &&
             sparkPenetration.MaximumHits == 3);
 
@@ -491,7 +503,7 @@ internal static class Program
             orbBounce.MaximumBounces == 5 &&
             orbBounce.PenetrationCost == 1 &&
             orbBounce.SpeedScale == 0.8f &&
-            orbBounce.ConsumeOrder == ProjectileBounceConsumeOrder.BeforeBounce &&
+            orbBounce.ConsumeOrder == PhysicsBounceConsumeOrder.BeforeBounce &&
             orb.TryGetSection(out ProjectileBasicsSection orbBasics) &&
             orbBasics.ExtraUpdates == 1);
 
@@ -547,8 +559,6 @@ internal static class Program
   {
     "type": "projectile",
     "id": "probe",
-    "behaviorId": "Straight",
-    "profileId": "probe.default",
     "extraUpdates": 0,
     "lifetimeTicks": 60,
     "collider": { "width": 8, "height": 8 },

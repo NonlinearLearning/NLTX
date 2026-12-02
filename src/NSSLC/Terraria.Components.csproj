@@ -14,6 +14,7 @@
     <Compile Include="Projectile/**/*.cs" />
     <Compile Include="Share/AI/**/*.cs" />
     <Compile Include="Share/Attributes/**/*.cs" />
+    <Compile Include="Share/BasicAtom/**/*.cs" />
     <Compile Include="Share/Combat/**/*.cs" />
     <Compile Include="Share/Emission/**/*.cs" />
     <Compile Include="Share/Entity/**/*.cs" />

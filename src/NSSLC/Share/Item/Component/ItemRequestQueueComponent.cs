@@ -15,6 +15,18 @@ public sealed class ItemRequestQueueComponent
 
   public void Enqueue(in ItemRequest request) => _pending.Add(request);
 
+  /// <summary>Queues every request or none of them; a partial batch is never visible.</summary>
+  public bool TryEnqueueAll(IReadOnlyList<ItemRequest> requests)
+  {
+    ArgumentNullException.ThrowIfNull(requests);
+    for (int index = 0; index < requests.Count; index++)
+    {
+      _pending.Add(requests[index]);
+    }
+
+    return true;
+  }
+
   public IReadOnlyList<ItemRequest> Drain()
   {
     if (_pending.Count == 0)

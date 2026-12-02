@@ -10,8 +10,19 @@ using Terraria.Unshared.Session;
 namespace Terraria.Network;
 
 /// <summary>Consumes transport ingress and records session structure changes for Commit.</summary>
+/// <remarks>
+/// 准备节点不调用任何玩法适配器：它把本轮入站事件按全局序号排成有序候选，并把开通、关闭这类
+/// 结构事实录进命令缓冲。真正的 `Evaluate → Accept` 由会话节点按候选顺序驱动。
+/// <para>
+/// 截止上界在入站队列的锁内取一次：窗口开始后新到的包属于下一轮，否则同一 tick 的处理量
+/// 随网络抖动变化，"T 内可见"也就无法判定。
+/// </para>
+/// </remarks>
 public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld, EcsServerTickContext>
 {
+  /// <summary>Upper bound on candidates taken per tick; the ordered tail stays for the next tick.</summary>
+  public const int DefaultMaximumCandidatesPerTick = 256;
+
   private sealed class PendingSession
   {
     public required ArchEntity Entity { get; init; }
@@ -24,19 +35,27 @@ public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld
 
   private readonly CommunicationSessionIngress _ingress;
   private readonly ICommunicationSessionPlayerLifecycle? _playerLifecycle;
+  private readonly int _maximumCandidatesPerTick;
   private readonly Dictionary<SessionEpoch, ArchEntity> _sessions = [];
   private readonly Dictionary<SessionEpoch, PendingSession> _pendingSessions = [];
   private readonly HashSet<SessionEpoch> _closedEpochs = [];
   private readonly List<SessionEpoch> _pendingClose = [];
+  private CommunicationIngressCandidateBufferComponent? _candidates;
 
   public CommunicationIngressPreparationSystem(
       ArchWorld world,
       CommunicationSessionIngress ingress,
-      ICommunicationSessionPlayerLifecycle? playerLifecycle = null)
+      ICommunicationSessionPlayerLifecycle? playerLifecycle = null,
+      int maximumCandidatesPerTick = DefaultMaximumCandidatesPerTick)
       : base(world ?? throw new ArgumentNullException(nameof(world)))
   {
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumCandidatesPerTick);
     _ingress = ingress ?? throw new ArgumentNullException(nameof(ingress));
     _playerLifecycle = playerLifecycle;
+    _maximumCandidatesPerTick = maximumCandidatesPerTick;
+    // 候选缓冲是入站适配器自己的状态，不是领域队列：它在组合期保证存在，
+    // 免得每个宿主都要记住创建它，而漏建的表现是一 tick 内所有包静默消失。
+    _candidates = CommunicationIngressCandidateBuffer.Ensure(World);
   }
 
   public int ActiveSessionCount => _sessions.Count;
@@ -44,10 +63,18 @@ public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld
   public int PendingCloseCount => _pendingClose.Count;
   public long DiscardedEventCount { get; private set; }
 
+  /// <summary>The candidate buffer this preparation fills and the session node consumes.</summary>
+  public CommunicationIngressCandidateBufferComponent Candidates =>
+      _candidates ??= CommunicationIngressCandidateBuffer.Ensure(World);
+
   public override void Update(in EcsServerTickContext context)
   {
     EcsServerCommandBuffer commands = context.CommandBuffer;
-    while (_ingress.TryDequeue(out CommunicationIngressEvent? ingressEvent))
+    CommunicationIngressCandidateBufferComponent candidates = Candidates;
+    candidates.Begin(_ingress.CutoffIngressSequence());
+    int taken = 0;
+    while (taken < _maximumCandidatesPerTick &&
+        _ingress.TryDequeue(out CommunicationIngressEvent? ingressEvent))
     {
       if (ingressEvent is null)
       {
@@ -60,7 +87,8 @@ public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld
           HandleOpen(ingressEvent.Epoch, commands);
           break;
         case CommunicationIngressEventKind.Packet:
-          HandlePacket(ingressEvent);
+          candidates.Add(new CommunicationIngressCandidate(ingressEvent, context.Tick));
+          taken++;
           break;
         case CommunicationIngressEventKind.Close:
           HandleClose(ingressEvent.Epoch);
@@ -70,6 +98,45 @@ public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld
           break;
       }
     }
+  }
+
+  /// <summary>
+  /// Resolves the session an event belongs to, preferring the not-yet-published one because its
+  /// entity only becomes visible after the structural barrier.
+  /// </summary>
+  public bool TryGetSession(
+      SessionEpoch epoch,
+      out CommunicationSessionComponent? session,
+      out CommunicationInboundMessageBufferComponent? buffer,
+      out CommunicationOutboundMessageBufferComponent? outbound)
+  {
+    session = null;
+    buffer = null;
+    outbound = null;
+    if (_pendingSessions.TryGetValue(epoch, out PendingSession? pending))
+    {
+      session = pending.Session;
+      buffer = pending.Inbound;
+      outbound = pending.Outbound;
+      return true;
+    }
+
+    if (!_sessions.TryGetValue(epoch, out ArchEntity entity) ||
+        !World.IsAlive(entity) ||
+        !World.TryGet(entity, out session) ||
+        !World.TryGet(entity, out buffer) ||
+        !World.TryGet(entity, out outbound) ||
+        session is null ||
+        buffer is null ||
+        outbound is null)
+    {
+      session = null;
+      buffer = null;
+      outbound = null;
+      return false;
+    }
+
+    return true;
   }
 
   public void CommitPendingClosures(EcsServerCommandBuffer commands)
@@ -194,55 +261,6 @@ public sealed class CommunicationIngressPreparationSystem : BaseSystem<ArchWorld
       }
       throw;
     }
-  }
-
-  private void HandlePacket(CommunicationIngressEvent ingressEvent)
-  {
-    CommunicationSessionComponent? session = null;
-    CommunicationInboundMessageBufferComponent? buffer = null;
-    if (_pendingSessions.TryGetValue(ingressEvent.Epoch, out PendingSession? pending))
-    {
-      session = pending.Session;
-      buffer = pending.Inbound;
-    }
-    else if (_sessions.TryGetValue(ingressEvent.Epoch, out ArchEntity entity) &&
-             World.IsAlive(entity) &&
-             World.TryGet(entity, out session) &&
-             World.TryGet(entity, out buffer))
-    {
-    }
-
-    if (session is null || buffer is null || !session.AcceptInbound(ingressEvent.PacketSequence))
-    {
-      DiscardedEventCount++;
-      return;
-    }
-
-    ReadOnlyMemory<byte> frameBytes = ingressEvent.FrameBytes;
-    if (ingressEvent.PayloadOffset > frameBytes.Length)
-    {
-      DiscardedEventCount++;
-      return;
-    }
-
-    var envelope = new InboundPacketEnvelope(
-        ingressEvent.Epoch,
-        ingressEvent.PacketSequence,
-        ingressEvent.ReceivedAt,
-        ingressEvent.MessageId,
-        ingressEvent.ModuleId,
-        frameBytes,
-        session.Stage.ToString(),
-        null,
-        null,
-        null);
-    buffer.Enqueue(new InboundCommunicationPacket(
-        envelope,
-        new InboundPacketFrame(
-            ingressEvent.MessageId,
-            ingressEvent.ModuleId,
-            frameBytes,
-            frameBytes[ingressEvent.PayloadOffset..])));
   }
 
   private void HandleClose(SessionEpoch epoch)

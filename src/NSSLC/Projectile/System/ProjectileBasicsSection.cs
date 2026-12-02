@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using Terraria.Share.Ai;
 using Terraria.Share.Attributes;
 using Terraria.Share.Combat;
 using Terraria.Share.Entities;
@@ -10,20 +9,19 @@ using Terraria.Share.Relationships;
 
 namespace Terraria.Unshared.Projectiles;
 
-/// <summary>Contributes the flat-field family: identity, behavior, lifetime and bounds.</summary>
+/// <summary>Contributes the flat-field family: identity, lifetime, speed and bounds.</summary>
 /// <remarks>
-/// 「平铺族」对应 JSON 顶层那组无嵌套对象的字段（behaviorId / extraUpdates / lifetimeTicks /
+/// 「平铺族」对应 JSON 顶层那组无嵌套对象的字段（extraUpdates / lifetimeTicks /
 /// tileCollide / ignoreOwner / collider / attackId / baseDamage）。它们共享读者与变更原因，
 /// 因此是一族，而不是十二个 part。
 /// <para>
 /// 本类型只持<b>标量与值对象</b>：没有任何运行时组件类型的字段。组件一律在
-/// <see cref="Contribute" /> 里构造，消费者要默认碰撞体与尺寸时读
-/// <see cref="ColliderWidth" /> / <see cref="PixelWidth" /> 这组标量自己构造——
+/// <see cref="Contribute" /> 里构造，碰撞体直接用内容声明的原始宽高创建——
 /// 内容是"默认值"，不是"当前值"，这条区别靠类型系统兜住。
 /// </para>
 /// <para>
-/// 同时承接三种读者，但每个值只有一个来源：实体模板（身份、行为选择、寿命、碰撞策略）、
-/// 生成请求参数（碰撞体与取整尺寸）、启动期伤害来源（攻击 id 与伤害参数）。
+/// 同时承接两种读者，但每个值只有一个来源：实体模板（身份、寿命、碰撞策略）与
+/// 启动期伤害来源（攻击 id 与伤害参数）。
 /// </para>
 /// </remarks>
 public sealed class ProjectileBasicsSection : IProjectileSection
@@ -34,8 +32,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
   /// <summary>extraUpdates 上限；子步数是它加一，因此比 <see cref="MaximumSubstepCount" /> 小一。</summary>
   public const int MaximumExtraUpdates = MaximumSubstepCount - 1;
 
-  private readonly AiBehaviorId _behaviorId;
-  private readonly AiBehaviorProfileId _profileId;
   private readonly int _extraUpdates;
   private readonly int _lifetimeTicks;
   private readonly bool _collideWithTiles;
@@ -51,8 +47,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
   private readonly Vector2 _initialVelocity;
 
   public ProjectileBasicsSection(
-      AiBehaviorId behaviorId,
-      AiBehaviorProfileId profileId,
       int extraUpdates,
       int lifetimeTicks,
       bool collideWithTiles,
@@ -67,16 +61,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
       uint collisionLayer = 1,
       uint collisionMask = uint.MaxValue)
   {
-    if (!behaviorId.IsValid)
-    {
-      throw new ArgumentException("An AI behavior id is required.", nameof(behaviorId));
-    }
-
-    if (!profileId.IsValid)
-    {
-      throw new ArgumentException("An AI behavior profile id is required.", nameof(profileId));
-    }
-
     if (extraUpdates < 0 || extraUpdates > MaximumExtraUpdates)
     {
       throw new ArgumentOutOfRangeException(nameof(extraUpdates));
@@ -118,8 +102,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
       throw new ArgumentOutOfRangeException(nameof(initialVelocity));
     }
 
-    _behaviorId = behaviorId;
-    _profileId = profileId;
     _extraUpdates = extraUpdates;
     _lifetimeTicks = lifetimeTicks;
     _collideWithTiles = collideWithTiles;
@@ -133,23 +115,13 @@ public sealed class ProjectileBasicsSection : IProjectileSection
     _damageType = damageType;
     _baseDamage = baseDamage;
     _initialVelocity = initialVelocity;
-
-    // 取整尺寸在这里派生一次：调用方（生成请求、物品使用射击）只读标量，不再二次取整。
-    PixelWidth = checked((int)MathF.Ceiling(colliderWidth));
-    PixelHeight = checked((int)MathF.Ceiling(colliderHeight));
   }
 
-  /// <summary>默认碰撞体宽度，供生成请求构造碰撞体组件。</summary>
+  /// <summary>内容声明的碰撞体宽度；碰撞体组件按原值构造，不做取整。</summary>
   public float ColliderWidth => _colliderWidth;
 
-  /// <summary>默认碰撞体高度，供生成请求构造碰撞体组件。</summary>
+  /// <summary>内容声明的碰撞体高度；碰撞体组件按原值构造，不做取整。</summary>
   public float ColliderHeight => _colliderHeight;
-
-  /// <summary>默认逻辑宽度的取整值，唯一推导点在本类型构造函数。</summary>
-  public int PixelWidth { get; }
-
-  /// <summary>默认逻辑高度的取整值，唯一推导点在本类型构造函数。</summary>
-  public int PixelHeight { get; }
 
   /// <summary>Attack content this projectile's hits are attributed to.</summary>
   public CombatAttackId AttackDefinitionId => _attackDefinitionId;
@@ -165,8 +137,7 @@ public sealed class ProjectileBasicsSection : IProjectileSection
   /// </summary>
   /// <remarks>
   /// 速度是<b>内容属性</b>，不是发射参数：发射意图只回答"在哪、射什么"，出生速度由内容声明。
-  /// 生成后 AI 行为从实体速度读到它并接管——直线弹保持它，追踪弹在它之上转向。
-  /// 这与参考端"箭有出膛速度、之后再被 AI 改写"是一致的。
+  /// 生成后共享 Spatial 管线从这个速度开始推进。
   /// </remarks>
   public Vector2 InitialVelocity => _initialVelocity;
 
@@ -175,10 +146,6 @@ public sealed class ProjectileBasicsSection : IProjectileSection
 
   /// <summary>出生时的剩余寿命 tick。</summary>
   public int LifetimeTicks => _lifetimeTicks;
-
-  public AiBehaviorId BehaviorId => _behaviorId;
-
-  public AiBehaviorProfileId ProfileId => _profileId;
 
   public void Collect(in ProjectileSectionContext context, ProjectileCompositionParameters parameters)
   {
@@ -204,18 +171,20 @@ public sealed class ProjectileBasicsSection : IProjectileSection
             Layer: (uint)_collisionLayer,
             Mask: _collisionMask))
         // 出厂速度归内容定义，不归生成请求：发射接缝不携带速度（D2/D3）。
-        // AI 行为从实体速度读到它并接管，因此实体必须生成即带这一项，否则首帧无从计算。
+        // 共享 Spatial 管线从实体速度开始推进，因此实体必须生成即带这一项。
         .Add(() => new VelocityComponent(_initialVelocity))
-        .Add(() => new AiBehaviorSelectionComponent(_behaviorId, _profileId))
-        .Add(() => new ProjectileLifetimeStateComponent(_lifetimeTicks))
+        // 寿命、生命周期相位、接触响应策略、免疫窗口与交互预算都是共享能力：
+        // 内容只提供初始值与参数，运行状态归各自的通用 owner。
+        .Add(() => new LifetimeStateComponent(_lifetimeTicks))
         // 属性集每次生成新建：内容是只读模板，运行期会往里写每次生成的修正。
         // 不从内容克隆，因为内容侧已经没有可共享的实例。
         .Add(() => new AttributeSetComponent())
-        .Add(() => new ProjectileHitImmunityStateComponent())
-        .Add(() => new ProjectileCollisionPolicyComponent(
-            CollideWithTiles: _collideWithTiles,
-            IgnoreOwner: _ignoreOwner))
-        .Add(() => new ProjectileAttackDefinitionReferenceComponent(_attackDefinitionId))
-        .Add(() => new ProjectileDispositionStateComponent(ProjectileDisposition.Active));
+        .Add(() => new PhysicsContactImmunityStateComponent())
+        .Add(() => new PhysicsInteractionPolicyComponent(
+            collideWithTiles: _collideWithTiles,
+            ignoreOwner: _ignoreOwner,
+            attackDefinitionId: _attackDefinitionId,
+            cause: DamageCause.Projectile))
+        .Add(() => new EntityLifecycleStateComponent(EntityLifecyclePhase.Active));
   }
 }

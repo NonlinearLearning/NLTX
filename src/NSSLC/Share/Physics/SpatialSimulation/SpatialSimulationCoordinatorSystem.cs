@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Arch.Core;
 using Arch.System;
 using ArchEntity = Arch.Core.Entity;
@@ -152,6 +153,20 @@ public sealed class SpatialSimulationCoordinatorSystem : BaseSystem<ArchWorld, E
       ArchEntity entity,
       out MovementIntent intent)
   {
+    // Entities with a persistent velocity but no per-tick intent use passive motion. Projectile
+    // content owns its initial velocity; it does not need an AI or input producer merely to keep
+    // that velocity alive. Entities that do carry MovementIntent still go through the declared
+    // runtime access port and retain the one-tick freshness check.
+    if (!World.Has<MovementIntent>(entity))
+    {
+      intent = new MovementIntent(
+          Vector2.Zero,
+          context.Tick,
+          hasDesiredVelocity: false,
+          source: MovementIntentSource.ExternalForce);
+      return World.Has<MovementVelocityComponent>(entity);
+    }
+
     if (context.HasRuntimeAccess)
     {
       return context.AccessFrame.TryRead(entity, out intent);

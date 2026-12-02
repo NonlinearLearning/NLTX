@@ -61,7 +61,7 @@ World/
 | `WorldTileMotionSolver` | 分轴移动、二分回退、接地吸附、世界边界钳制 | `WorldRuntime.Move` |
 | `WorldTimeAdvanceSolver` | tick/delta/revision 校验、昼夜推进、epoch 递增 | `WorldRuntimeStateComponent`、`WorldRuntime` |
 | `WorldTileTransitionRules` | 破坏/放置/液体写入后的 tile 值，可否破坏或放置 | `WorldRuntime` |
-| `WorldMutationRules` | 变更是否记录、抵消或归并 | `WorldRuntime.RecordMutationUnsafe` |
+| `WorldMutationRules` | 变更是否记录、抵消或归并（只看坐标与前后地块，不含掉落） | `WorldRuntime.RecordMutationUnsafe` |
 | `WorldTileDropRules` | 单 tile 掉落表 | `WorldRuntime.TryBreakTile` |
 | `WorldTileIndexRules` | 边界判断与行主序索引 | `WorldTileStorageComponent` |
 | `WorldInteractionPermissionRules` | 操作到权限的映射、权限位校验 | `WorldInteractionSystem`、`WorldInteractionCapabilityComponent` |

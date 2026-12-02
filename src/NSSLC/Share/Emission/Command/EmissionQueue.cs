@@ -10,7 +10,7 @@ namespace Terraria.Share.Emission;
 /// <c>SingletonComponent</c>，同组件出现两个宿主时直接抛错，而不是静默取其中一个——
 /// 生产者写 A、消费者读 B 的现象是「队列永远为空」，排查成本远高于一条明确异常。
 /// <para>
-/// 入队不校验发射者是否已注册：那是投射物域排空时的职责。本类型只保证请求被记进本 tick。
+/// 入队不校验发射者是否已注册：那是排空处理器的职责。本类型只保证请求被记进本 tick。
 /// </para>
 /// </remarks>
 public static class EmissionQueue

@@ -44,7 +44,7 @@ ItemStore                                       # _worldSlots(400) + _containerS
 | `ItemSystem.cs` | **Commit 阶段唯一写者**，排空请求队列 |
 | `ItemTickSystem.cs` | Embodied 记录的物理推进（合并 / 运动 / 拾取候选 / 生命周期），只产请求 |
 | `System/ItemRules.cs` 等 | 纯规则：合法性、合并、拾取、运动积分 |
-| `Command/` `Component/` `Query/` | 请求队列、只读端口（`IItemQuery` / `IItemProjectionSource`） |
+| `Command/` `Component/` `Query/` | 请求队列、只读端口（`IItemQuery` / `IItemProjectionSource`，后者只交出真实世界槽上的变更） |
 
 ## 与容器域的边界
 

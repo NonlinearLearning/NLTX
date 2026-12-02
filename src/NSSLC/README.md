@@ -15,7 +15,7 @@ Arch 运行时的交互系统会把 Arch 句柄限制在明确的适配入口；
 
 | 目录 | 内容 |
 | --- | --- |
-| [AI](Share/AI/README.md) | HTN/GOAP 统一计算契约、AI 绑定和有序意图 |
+| [AI](Share/AI/README.md) | `AIBehavior/` 集中所有实体的 AI 行为，共用快照、绑定和有序意图 |
 | [Attributes](Share/Attributes/README.md) | 基础属性、来源分类、限时属性修饰器、Buff 与状态效果 |
 | [Combat](Share/Combat/README.md) | 生命、伤害、减伤、无敌窗口与战斗状态组件 |
 | [Entity](Share/Entity/README.md) | 实体定义、组件组合、初始化契约、实体生命周期边界和 Arch 组织入口 |
@@ -28,9 +28,9 @@ Arch 运行时的交互系统会把 Arch 句柄限制在明确的适配入口；
 | 目录 | 内容 |
 | --- | --- |
 | [Chat](Chat/) | 聊天请求、命令分派、有界历史和广播队列 |
-| [Npc](Npc/) | NPC AI 事实、意图、引导行为和运行时适配 |
+| [Npc](Npc/) | 按 NPC 来源句柄排空战斗回执 |
 | [Player](Player/) | 玩家输入请求、战斗结果、死亡与重生状态 |
-| [Projectile](Projectile/) | 投射物行为、生命周期、AI 与战斗接线 |
+| [Projectile](Projectile/README.md) | 投射物内容定义、编目与实体装配 |
 | [World](World/README.md) | 世界运行时、Tile 存储、交互请求和投影合同，以及刷怪、会话与 Tile 实体三个语义子域 |
 | [WorldItem](WorldItem/) | 世界物品存储、请求队列和 tick 系统 |
 
@@ -75,7 +75,7 @@ Arch 运行时的交互系统会把 Arch 句柄限制在明确的适配入口；
 没有 `*System.cs` 的目录（`Share/Item`、`World/ComponentSystem/Session`、`Share/Physics`、
 `Share/Physics/Liquid`、`Share/Physics/SpatialQuery`、`Share/Attributes/Contribution`）
 保持扁平，不建空的四类目录。`Share/AI/BasicFramework/Goap`、
-`Share/AI/BasicFramework/Htn` 是移植库，`Share/AI/BasicFramework/Examples` 是示例集，三者保留来源结构。
+`Share/AI/BasicFramework/Htn` 是移植库，`Share/AI/AIBehavior/Examples` 收录 HTN 和 GOAP 的行为示例。
 规则正文见 [ECS 文件组织设计约束](../../Context/架构约束/ECS文件组织设计约束.md) §3.4。
 
 ## 一次实体更新

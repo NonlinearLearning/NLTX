@@ -302,9 +302,9 @@ IReadOnlyList<ChatBroadcast> publicBroadcasts = RunChat(7);
 Dictionary<SessionEpoch, List<OutboundPacketIntent>> publicOutbound = DrainOutbound(world);
 Check(
     "public-line-broadcasts-to-every-active-session",
-    publicBroadcasts.Count == 1 && publicBroadcasts[0].Channel == ChatChannel.Say &&
+    publicBroadcasts.Count == 1 && publicBroadcasts[0].Message.Channel == ChatChannel.Say &&
         publicBroadcasts[0].OnlyFor is null &&
-        publicBroadcasts[0].Text == "hello world",
+        publicBroadcasts[0].Message.Text == "hello world",
     $"count={publicBroadcasts.Count}");
 
 Check(
@@ -338,9 +338,9 @@ IReadOnlyList<ChatBroadcast> helpBroadcasts = RunChat(9);
 Dictionary<SessionEpoch, List<OutboundPacketIntent>> helpOutbound = DrainOutbound(world);
 Check(
     "private-reply-is-targeted",
-    helpBroadcasts.Count == 1 && helpBroadcasts[0].Channel == ChatChannel.Private &&
+    helpBroadcasts.Count == 1 && helpBroadcasts[0].Message.Channel == ChatChannel.Private &&
         helpBroadcasts[0].OnlyFor is not null &&
-        helpBroadcasts[0].Text.StartsWith("Commands: ", StringComparison.Ordinal) &&
+        helpBroadcasts[0].Message.Text.StartsWith("Commands: ", StringComparison.Ordinal) &&
         CountOf(helpOutbound, firstEpoch) == 1 && !helpOutbound.ContainsKey(secondEpoch),
     $"count={helpBroadcasts.Count} first={CountOf(helpOutbound, firstEpoch)} " +
         $"second={CountOf(helpOutbound, secondEpoch)}");
@@ -357,9 +357,9 @@ IReadOnlyList<ChatBroadcast> playingBroadcasts = RunChat(11);
 DrainOutbound(world);
 Check(
     "client-playing-command-reaches-server-table",
-    playingBroadcasts.Count == 1 && playingBroadcasts[0].Channel == ChatChannel.Private &&
-        playingBroadcasts[0].Text == "Players online: 2",
-    $"text={Describe(playingBroadcasts.Count > 0 ? playingBroadcasts[0].Text : "-")}");
+    playingBroadcasts.Count == 1 && playingBroadcasts[0].Message.Channel == ChatChannel.Private &&
+        playingBroadcasts[0].Message.Text == "Players online: 2",
+    $"text={Describe(playingBroadcasts.Count > 0 ? playingBroadcasts[0].Message.Text : "-")}");
 
 ChatFrame(firstEpoch, "Roll", string.Empty);
 Tick(12);
@@ -367,9 +367,9 @@ IReadOnlyList<ChatBroadcast> rollBroadcasts = RunChat(13);
 DrainOutbound(world);
 Check(
     "client-roll-command-announces-publicly",
-    rollBroadcasts.Count == 1 && rollBroadcasts[0].Channel == ChatChannel.Announce &&
+    rollBroadcasts.Count == 1 && rollBroadcasts[0].Message.Channel == ChatChannel.Announce &&
         rollBroadcasts[0].OnlyFor is null,
-    $"channel={(rollBroadcasts.Count > 0 ? rollBroadcasts[0].Channel.ToString() : "-")}");
+    $"channel={(rollBroadcasts.Count > 0 ? rollBroadcasts[0].Message.Channel.ToString() : "-")}");
 
 // ---- 10. Party 私有回绝 ----
 ChatFrame(firstEpoch, "Party", "team up");
@@ -378,9 +378,9 @@ IReadOnlyList<ChatBroadcast> partyBroadcasts = RunChat(15);
 Dictionary<SessionEpoch, List<OutboundPacketIntent>> partyOutbound = DrainOutbound(world);
 Check(
     "party-channel-is-refused-privately",
-    partyBroadcasts.Count == 1 && partyBroadcasts[0].Channel == ChatChannel.Private &&
+    partyBroadcasts.Count == 1 && partyBroadcasts[0].Message.Channel == ChatChannel.Private &&
         partyBroadcasts[0].OnlyFor is not null &&
-        partyBroadcasts[0].Text == "Party chat is not available on this server." &&
+        partyBroadcasts[0].Message.Text == "Party chat is not available on this server." &&
         CountOf(partyOutbound, firstEpoch) == 1 && !partyOutbound.ContainsKey(secondEpoch),
     $"count={partyBroadcasts.Count}");
 
@@ -396,11 +396,11 @@ for (int index = 0; index < ChatRateLimiter.MaximumLinesPerWindow + 2; index++)
   DrainOutbound(world);
   for (int broadcastIndex = 0; broadcastIndex < broadcasts.Count; broadcastIndex++)
   {
-    if (broadcasts[broadcastIndex].Channel == ChatChannel.Say)
+    if (broadcasts[broadcastIndex].Message.Channel == ChatChannel.Say)
     {
       admitted++;
     }
-    else if (broadcasts[broadcastIndex].Channel == ChatChannel.Private)
+    else if (broadcasts[broadcastIndex].Message.Channel == ChatChannel.Private)
     {
       limited++;
     }
@@ -421,7 +421,7 @@ IReadOnlyList<ChatBroadcast> afterWindow = RunChat(afterWindowTick);
 DrainOutbound(world);
 Check(
     "rate-limit-window-expires",
-    afterWindow.Count == 1 && afterWindow[0].Channel == ChatChannel.Say,
+    afterWindow.Count == 1 && afterWindow[0].Message.Channel == ChatChannel.Say,
     $"count={afterWindow.Count}");
 
 // ---- 12. 超长文本私有回绝 ----
@@ -432,9 +432,9 @@ IReadOnlyList<ChatBroadcast> tooLong = RunChat(tooLongTick);
 DrainOutbound(world);
 Check(
     "overlong-text-is-refused-privately",
-    tooLong.Count == 1 && tooLong[0].Channel == ChatChannel.Private &&
-        tooLong[0].Text == ChatTextRules.FormatTooLong(),
-    $"text={Describe(tooLong.Count > 0 ? tooLong[0].Text : "-")}");
+    tooLong.Count == 1 && tooLong[0].Message.Channel == ChatChannel.Private &&
+        tooLong[0].Message.Text == ChatTextRules.FormatTooLong(),
+    $"text={Describe(tooLong.Count > 0 ? tooLong[0].Message.Text : "-")}");
 
 // ---- 13. 诊断分类 ----
 ChatDiagnostics diagnostics = chat.Diagnostics;

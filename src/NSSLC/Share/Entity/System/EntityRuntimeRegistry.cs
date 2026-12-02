@@ -87,16 +87,6 @@ public sealed class EntityRuntimeRegistry : IEntityRuntimeResolver, IEntityRunti
     _handles.Add(entity, handle);
   }
 
-  public void RegisterEntity(EntityRuntimeHandle handle, in ArchEntity entity)
-  {
-    Register(handle, entity);
-  }
-
-  public void RegisterOwner(EntityRuntimeHandle handle, in ArchEntity entity)
-  {
-    Register(handle, entity);
-  }
-
   public bool TryResolve(EntityRuntimeHandle handle, out ArchEntity entity)
   {
     if (!handle.IsValid || handle.WorldScope != WorldScope)

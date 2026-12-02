@@ -73,9 +73,10 @@ public sealed class ChatNetworkProjectionSystem : BaseSystem<ArchWorld, EcsServe
         continue;
       }
 
+      // 作者与正文都从广播携带的同一条消息里取，格式不再由投影重新拼。
       byte[] payload = ChatNetTextFrame.EncodeServerMessage(
-          broadcast.AuthorId,
-          broadcast.DisplayText,
+          broadcast.Message.AuthorId,
+          broadcast.Message.DisplayText,
           broadcast.Color);
       World.Query(
           in _sessionQuery,

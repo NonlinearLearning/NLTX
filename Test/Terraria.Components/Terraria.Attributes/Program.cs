@@ -139,6 +139,43 @@ Check("invisibility-is-concrete-behavior",
     BuffContent.Invisibility.Behaviors.Count == 1 &&
     BuffContent.Invisibility.Behaviors[0].Kind == BuffBehaviorKind.Invisibility);
 
+// 每种周期效果只有一处定义：行为列表里不得再出现周期种类。
+static bool DeclaresPeriodicOnce(Buff buff)
+{
+  int periodicInBehaviors = 0;
+  foreach (BuffBehaviorContribution behavior in buff.Behaviors)
+  {
+    if (BuffBehaviorKinds.IsPeriodic(behavior.Kind))
+    {
+      periodicInBehaviors++;
+    }
+  }
+
+  return buff.PeriodicEffects.Count == 1 && periodicInBehaviors == 0;
+}
+
+Check(
+    "every-periodic-effect-is-declared-exactly-once",
+    DeclaresPeriodicOnce(BuffContent.Regeneration) &&
+    DeclaresPeriodicOnce(BuffContent.Poison) &&
+    BuffContent.Regeneration.PeriodicEffects[0] is { PeriodTicks: 60, Magnitude: 4 } &&
+    BuffContent.Poison.PeriodicEffects[0] is { PeriodTicks: 60, Magnitude: 4 });
+
+// 周期种类不能借普通行为声明进来：构造时就拒绝。
+bool periodicRejectedAsBehavior = false;
+try
+{
+  _ = new BuffBehaviorContribution(BuffBehaviorKind.PeriodicHeal);
+}
+catch (ArgumentException)
+{
+  periodicRejectedAsBehavior = true;
+}
+
+Check(
+    "a-periodic-kind-cannot-be-declared-as-an-ordinary-behavior",
+    periodicRejectedAsBehavior);
+
 // ---- B6/B7 生命周期与闭环：真实系统、真实 tick 顺序 ----
 // 顺序与 Program.BuildRegistrations 一致：BuffApply → BuffTick → Behavior → Periodic，
 // 再由 Commit 阶段的 LifeRestoreRequest / CombatDamageRequest 消费请求。
@@ -200,6 +237,16 @@ using (ArchWorld world = ArchWorld.Create())
   for (long tick = 2; tick <= 61; tick++)
   {
     Tick(tick);
+    if (tick == 30)
+    {
+      // 同一来源每 tick 重算，但下一次触发时间保持首次登记的那一个。
+      Check(
+          "regeneration-keeps-its-next-tick-while-the-same-source-recalculates",
+          world.Get<LifeRegenerationComponent>(player).TryGet(9001, out LifeRegenerationEntry entry) &&
+          entry.NextTick == 61 &&
+          entry.PeriodTicks == 60 &&
+          entry.Magnitude == 4);
+    }
   }
 
   Check("regeneration-closes-through-life-restore",
@@ -251,11 +298,18 @@ using (ArchWorld world = ArchWorld.Create())
       new EntityFactionComponent(Faction.Hostile),
       new LifeComponent(current: 25, maximum: 25),
       new LocationComponent(new Vector2(10f, 0f)));
+  world.Create(
+      new EntityFactionComponent(Faction.Friendly),
+      new LifeComponent(100, 100),
+      new LocationComponent(new Vector2(100f, 0f)),
+      new InventoryComponent(
+          [new InventorySlotDefinition(0, InventorySlotKind.General, ItemCategoryMask.Any, 9999)]));
   NpcAiSnapshotProvider snapshots = new(world);
   AiSnapshot slimeSnapshot = snapshots.Capture(slime, [typeof(NpcAiTargetFact)]);
   NpcAiTargetFact targetFact = slimeSnapshot.Get<NpcAiTargetFact>();
-  Check("invisibility-visible-to-npc-projection",
-      !targetFact.IsVisible && !targetFact.IsUsable && targetFact.IsAlive);
+  Check("nearest-invisible-player-precedes-farther-visible-player",
+      targetFact.Position == world.Get<LocationComponent>(player).Coordinates &&
+      targetFact.IsAlive && !targetFact.IsVisible && !targetFact.IsUsable);
 
   // 到期：只能由 BuffTickSystem 推进，行为组件与属性修饰器同 tick 撤销。
   for (long tick = 124; tick <= 723; tick++)
@@ -264,6 +318,10 @@ using (ArchWorld world = ArchWorld.Create())
   }
 
   Check("expiry-removes-behavior-component", !world.Has<InvisibilityComponent>(player));
+  NpcAiTargetFact visible = snapshots.Capture(slime, [typeof(NpcAiTargetFact)])
+      .Get<NpcAiTargetFact>();
+  Check("nearest-player-becomes-usable-after-invisibility-expires",
+      visible.Position == targetFact.Position && visible.IsUsable);
   Check("expiry-removes-no-leftover-modifier",
       playerAttributes.Modifiers.Count == 0 &&
       !world.Has<DamageOverTimeComponent>(player) &&

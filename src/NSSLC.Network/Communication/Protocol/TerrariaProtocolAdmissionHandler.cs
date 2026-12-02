@@ -51,6 +51,68 @@ public sealed class TerrariaProtocolAdmissionHandler : ICommunicationPacketHandl
     _sections = PrepareInitialSections(out _initialSections);
   }
 
+  /// <summary>
+  /// The inbound routes this handler is willing to consume, with the stage each one requires.
+  /// </summary>
+  /// <remarks>
+  /// 网关的默认结论是丢弃，因此"哪些包能进服务器"必须是一份显式清单。这份清单由准入状态机自己
+  /// 导出而不是另抄一份：两处各写一份，迟早会出现"处理器认得、网关不认"的静默丢包。
+  /// </remarks>
+  public static IReadOnlyList<GatewayRoute> DescribeEnabledInboundRoutes()
+  {
+    List<GatewayRoute> routes = [];
+    AddRoute(routes, HelloMessageId, CommunicationSessionStage.Connected);
+    AddRoute(routes, SyncPlayerMessageId, CommunicationSessionStage.AwaitPlayerData);
+    AddRoute(routes, RequestWorldDataMessageId, CommunicationSessionStage.AwaitPlayerData);
+    AddRoute(routes, SpawnTileDataMessageId, CommunicationSessionStage.AwaitSectionRequest);
+    AddRoute(
+        routes,
+        RequestSectionMessageId,
+        CommunicationSessionStage.Synchronizing,
+        CommunicationSessionStage.Active);
+    AddRoute(routes, PlayerSpawnMessageId, CommunicationSessionStage.Synchronizing);
+
+    // Active 阶段：区段请求之后是玩法包，处理器原样转交玩法适配器。
+    byte[] activeMessageIds =
+    [
+      GameCommunicationAdapter.PlayerControlsMessageId,
+      GameCommunicationAdapter.SyncEquipmentMessageId,
+      GameCommunicationAdapter.TileManipulationMessageId,
+      GameCommunicationAdapter.SyncItemMessageId,
+      GameCommunicationAdapter.ReleaseItemOwnershipMessageId,
+      GameCommunicationAdapter.SyncItemDespawnMessageId,
+      GameCommunicationAdapter.DamageNpcMessageId,
+      GameCommunicationAdapter.NetModulesMessageId,
+    ];
+    foreach (byte messageId in activeMessageIds)
+    {
+      AddRoute(
+          routes,
+          messageId,
+          CommunicationSessionStage.Active,
+          requiresBoundPlayer: true);
+    }
+
+    return routes.AsReadOnly();
+  }
+
+  private static void AddRoute(
+      List<GatewayRoute> routes,
+      byte messageId,
+      params CommunicationSessionStage[] stages)
+  {
+    routes.Add(new GatewayRoute(messageId, stages, requiresBoundPlayer: false));
+  }
+
+  private static void AddRoute(
+      List<GatewayRoute> routes,
+      byte messageId,
+      CommunicationSessionStage stage,
+      bool requiresBoundPlayer)
+  {
+    routes.Add(new GatewayRoute(messageId, [stage], requiresBoundPlayer));
+  }
+
   public IReadOnlyList<OutboundPacketIntent> Handle(
       InboundCommunicationPacket packet,
       CommunicationSessionComponent session,

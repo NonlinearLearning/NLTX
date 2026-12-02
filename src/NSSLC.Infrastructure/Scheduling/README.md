@@ -9,6 +9,13 @@
 > 本 README 第 6、7、9 节描述的是已删除的旧图实现，保留作为历史记录；当前生效的是第 2～5 节（模型与编译算法）、第 8 节（执行器）与第 10 节（段计划与屏障）。
 > 接线变更见 [CR-2026-11-26-ecs-dag-executor-move](../../../docs/cr/CR-2026-11-26-ecs-dag-executor-move.md) 与
 > [计划-分段屏障与层级调度](../../../docs/plans/2026-11-26-segmented-barrier-and-layering-execution-plan.md)。
+>
+> **2026-12-01 双 DAG**：本目录新增第二套排序源——逻辑更新 DAG + 网络 DAG + 逐节点 placement 编译成
+> `SegmentDag`，再由执行契约派生层与唯一屏障位（第 11 节）。它与第 2～5 节的读写推导图并存但**不是同一条
+> 路径**：`DagCompiler`/`DagLayering`/`EcsSegmentCompiler` 仍服务旧的 `segmented`/`compiled` 模式，
+> 新路径走 `SegmentDagCompiler` → `SegmentExecutionPlanner` → `SegmentPlanProjection`。
+> 两条路径不得同时执行同一写入节点。见
+> [CR-2026-12-01-two-dag-segment-compilation](../../../docs/cr/CR-2026-12-01-two-dag-segment-compilation.md)。
 
 ## 1. 这一批做什么
 
@@ -18,7 +25,7 @@
 | --- | --- | --- |
 | `before:` / `after:` 参数 | 33 个注册构造里 | 22 |
 | `.rules` 文本 | `src/NSSLC.Server/Registration/EcsCoordinationRules.rules` | 31 行 |
-| 声明锚点生成 | `NpcAiOrdering` / `AiAnchor` | 2 条 |
+| 声明锚点生成 | `NpcAiOrdering` / `AiAnchor`（均已于 2026-11-28 删除） | 2 条 |
 
 **本批不引入读写推导。** 读写集只用于产出差分报告，不参与排序。
 
@@ -131,7 +138,7 @@ src/NSSLC.Server/Registration/Dag/
 | --- | --- |
 | 注册上的 `before:` / `after:` | **已删除**。`EcsServerSystemRegistration` 只剩 (Phase, Key, System, Reason, Reads, Writes) |
 | `EcsCoordinationRules.rules` | **已删除**。25 条规则全部退役：`before` 验的是最终顺序（删边也不会失败，本就不是真探针）、`phase` 由图分组覆盖、`requires-reason` 搬进 `EnsureRequiredReasons` |
-| `NpcAiOrdering` 锚点解析 | **已删除**。`AiAnchor` 只保留声明自洽校验（`NpcAiCatalog.EnsureConsistent`），不再投影成边或规则；`AiAnchorBindings` 现在只有测试在用 |
+| `NpcAiOrdering` 锚点解析 | **已删除**。`AiAnchor`、`AiAnchorBindings` 与 `NpcAiCatalog.EnsureConsistent` 随后于 2026-11-28 一并删除；NPC AI 不再声明任何顺序锚点 |
 | `EcsScheduleProjection`（注册→图） | **已删除** |
 
 要改顺序，只改 `Registration/Dag/` 下对应阶段的文件。**注册上已经没有任何可以表达顺序的东西**——这是本轮最重要的结构变化。
@@ -311,3 +318,53 @@ public sealed class EcsBarrierExecutor<TKey, TContext>
 
 段内顺序仍是注册声明序（D-4）：段只规定段序，段内不再有第二个排序规则。执行器不知道
 "结构播放"是什么，只知道某一个位置要调一次回调——这让本目录不认识 `EcsServerCommandBuffer`。
+
+---
+
+## 11. 双 DAG 段图编译（2026-12-01）
+
+第二套排序源。与第 2～10 节的读写推导图**不是同一条路径**：那一套从读写集推边再分层，这一套接受
+两张人工声明的源 DAG 加逐节点位置绑定。
+
+```text
+LogicalUpdateDag ─┐
+NetworkDag ───────┼─ SegmentDagCompiler.Compile → SegmentDag
+NetworkPlacement ─┘                                    │
+                                                       ↓
+          SegmentExecutionPlanner.Plan(SegmentDag, SegmentExecutionContract)
+                                                       │
+                                                       ↓
+                                          SegmentExecutionPlan
+                                     （层 + 唯一屏障位 + 计划身份）
+                                                       │
+                              ┌────────────────────────┴────────────────────┐
+                              ↓                                             ↓
+                  SegmentGraphExecutor.Update            SegmentPlanProjection.ToSegmentPlan
+                  （按层调用 + 屏障一次）                 （投影成 EcsSegmentPlan 给现执行器）
+```
+
+| 文件 | 职责 |
+| --- | --- |
+| `LogicalNodeId` / `NetworkNodeId` | 两类互不混淆的节点身份 |
+| `LogicalEndpointRef` | 逻辑边端点：普通节点或保留边界 `Start`/`End` |
+| `SegmentNodeRef` | 编译后节点：逻辑、网络或虚拟边界 |
+| `LogicalUpdateDag` / `NetworkDag` | 源图声明，拷贝输入，不做校验 |
+| `NetworkPlacement` / `NetworkAnchor` | 逐节点位置绑定 |
+| `SegmentDagCompiler` | 合图、环诊断（带来源路径）、拓扑 hash |
+| `SegmentCompilationResult` / `SegmentCompileDiagnostic` | 封闭结果与封闭码 |
+| `SegmentExecutionContract` / `SegmentBarrierPolicy` | 执行角色与屏障策略 |
+| `SegmentExecutionPlanner` / `SegmentExecutionPlan` | 层派生、屏障位、计划身份 |
+| `SegmentGraphExecutor` | 按层执行混合节点，屏障恰好一次 |
+| `SegmentPlanProjection` | 派生计划 → `EcsSegmentPlan` |
+| `SegmentDoubleRun` | 新旧计划逐键双跑与分类 |
+
+四条不变量：
+
+1. **同边不隐式串行**。两个网络节点绑同一条逻辑边且网络 DAG 无依赖时，编译产物里它们之间没有边、
+   没有路径；绑定列表顺序、声明顺序、字典序都补不出这条边。
+2. **冲突是硬错误**。合图成环即拒绝，诊断列出环上每条边及其来源
+   （`Logical`/`Boundary`/`Network`/`Placement`），不删边、不移锚点、不按声明序破环。
+3. **图 hash 与计划身份分工**。`SegmentDag.GraphHash` 只覆盖两张源图、placement 与编译语义版本，
+   重排输入不变；执行契约与屏障策略只进 `SegmentExecutionPlan.PlanIdentity`。
+4. **破平不入图**。层内按 `SegmentDag.Nodes` 的编译顺序（声明序）破平，该顺序是派生值，
+   不写回边集、不进图 hash。

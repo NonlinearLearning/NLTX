@@ -17,9 +17,12 @@
 | `LiquidTileStorage` | 存储接缝端口，使算法不直接依赖具体 tile 存储（`internal`） |
 | `LiquidTileStorageBinding` | 端口实现，薄封装，无锁无日志（`internal`） |
 | `LiquidBlockingRules` | 液体阻塞判定规则表（`internal`） |
-| `LiquidComponent` / `LiquidKind` | 遗留类型，零引用，待评估删除 |
+| `LiquidKind` | legacy world-generation adapter 的中间分类值；不作为 ECS 实体组件 |
 
 `LiquidSimulation` 只做计算。锁、revision 推进与变更日志仍由 `WorldRuntime` 持有，
 它调用运算内核并记录 `LiquidTileChange`。
+
+`LiquidContactFlags`、`LiquidContactComponent` 和 `LiquidInteractionCapabilityComponent` 是当前
+ECS/Spatial 路径的液体模型；`LiquidKind` 只保留给 legacy world-generation adapter 的转换边界。
 
 命名空间：`Terraria.Liquid`。

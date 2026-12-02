@@ -51,14 +51,9 @@ public sealed class PhysicsContactCaptureSystem : BaseSystem<ArchWorld, EcsServe
             return;
           }
 
-          SpatialEntitySnapshot<ArchEntity> snapshot = new(
-              entity,
-              location,
-              World.TryGet(entity, out Terraria.Share.Movement.VelocityComponent velocity)
-                  ? velocity
-                  : Terraria.Share.Movement.VelocityComponent.Stationary,
-              collider);
-          bodies.Add(new SpatialBody<ArchEntity>(snapshot, capability));
+          // 接触采集只带走位置、碰撞体与碰撞能力：速度不参与接触判定，
+          // 也就不在这里读、不在这里补默认值。
+          bodies.Add(new SpatialBody<ArchEntity>(entity, location, collider, capability));
         });
 
     IReadOnlyList<SpatialContactPair<ArchEntity>> pairs = _collision.FindContacts(bodies);

@@ -96,8 +96,13 @@ Arch Location / Velocity / Grounding / LiquidContact
 
 这些类型是共享层合同和确定性计算，不代表已经接入当前 `MinimalImplementation` 服务端。
 现有 `WorldSpatialSnapshot.Move`、NPC motion snapshot 和 Projectile movement service 可以
-分别实现 `ISpatialWorldQuery` 适配器。接入顺序建议为 NPC、WorldItem、Player、Projectile；
-Projectile 的 extra updates、穿透、命中、寿命和归属仍由 Projectile 专属系统处理。
+分别实现 `ISpatialWorldQuery` 适配器。接入顺序建议为 NPC、WorldItem、Player、Projectile。
+
+**接触响应已归本域**：`Interaction/` 下的三个系统消费瓦片与实体接触事实，完成反弹、终止请求、
+攻击意图发布与预算结算。extra updates（`SubstepCapabilityComponent`）、穿透预算
+（`InteractionBudgetComponent`）、命中归属（`EntityOwnerComponent` + 
+`PhysicsInteractionPolicyComponent`）与每目标免疫窗口（`PhysicsContactImmunityStateComponent`）
+都是共享能力；寿命与销毁归 `Share/Entity`，伤害结算归 `Share/Combat`。
 
 ## 不建模为长期组件的内容
 

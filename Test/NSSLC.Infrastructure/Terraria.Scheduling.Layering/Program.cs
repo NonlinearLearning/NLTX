@@ -148,7 +148,7 @@ Check(
 // A→B→C, B→Y：波次 [A] [B] [C>Y]（Y 只等 B，所以与 C 同层）。
 ComponentSystemType compA = ComponentSystemType.CommunicationIngressPreparation;
 ComponentSystemType compB = ComponentSystemType.CommunicationSessionTick;
-ComponentSystemType compC = ComponentSystemType.CombatProjectileSpawn;
+ComponentSystemType compC = ComponentSystemType.EntitySpawnRequest;
 ComponentSystemType compY = ComponentSystemType.WorldTick;
 DagLayerPlan<ComponentSystemType> compiled = DagLayering.Lay(
     [Node(compA), Node(compB), Node(compC), Node(compY)],

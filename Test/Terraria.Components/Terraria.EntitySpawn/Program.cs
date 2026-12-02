@@ -20,7 +20,7 @@ using MovementVelocityComponent = Terraria.Share.Movement.VelocityComponent;
 // 刷怪系统的行为验证：
 //   1. 出生预算公式逐档对照 Version4 Spawner.GetSpawnRate。
 //   2. 出生区域/安全区/落点搜索与 Version4 GetSpawnArea / FindSpawnTile 一致。
-//   3. 整条链路：会话玩家 → 刷怪 → NPC 实体落地 → Network 槽位分配。
+//   3. 验证刷出的 NPC 已落地、已绑定 AI，并各自取得唯一网络槽位。
 int failures = 0;
 
 void Check(string name, bool ok, string detail)
@@ -261,6 +261,11 @@ Check(
     "spawn-system-creates-npcs",
     spawnedCount > 0,
     $"4000 tick 内产生 {spawnedCount} 个 NPC");
+Check(
+    "spawned-npcs-have-ai-bindings",
+    spawnedCount > 0 && ai.Entities.BindingCount == spawnedCount &&
+        spawned.TrueForAll(ai.Entities.IsAttached),
+    $"AI 绑定 {ai.Entities.BindingCount}/{spawnedCount}");
 
 bool allGrounded = true;
 foreach (ArchEntity npc in spawned)

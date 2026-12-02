@@ -39,22 +39,18 @@ public enum ComponentSystemType : byte
   CommunicationOutboundProjection = 3,
 
   // ---- Combat ----
-  /// <summary><c>combat.projectile.spawn</c></summary>
-  CombatProjectileSpawn = 4,
-  /// <summary><c>combat.projectile.emission-drain</c></summary>
-  CombatProjectileEmissionDrain = 5,
-  /// <summary><c>combat.projectile.target-acquisition</c></summary>
-  CombatProjectileTargetAcquisition = 6,
-  /// <summary><c>combat.projectile.ai-movement</c></summary>
-  CombatProjectileAiMovement = 7,
-  /// <summary><c>combat.physics.contact-capture</c></summary>
-  CombatPhysicsContactCapture = 8,
-  /// <summary><c>combat.projectile.lifetime</c></summary>
-  CombatProjectileLifetime = 9,
-  /// <summary><c>combat.projectile.damage-request</c></summary>
-  CombatProjectileDamageRequest = 10,
-  /// <summary><c>combat.projectile.tile-resolution</c></summary>
-  CombatProjectileTileResolution = 11,
+  /// <summary><c>entity.spawn.request</c></summary>
+  EntitySpawnRequest = 4,
+  /// <summary><c>emission.drain</c></summary>
+  EmissionDrain = 5,
+  /// <summary><c>physics.contact-capture</c></summary>
+  PhysicsContactCapture = 8,
+  /// <summary><c>entity.lifetime</c></summary>
+  EntityLifetime = 9,
+  /// <summary><c>physics.entity-response</c></summary>
+  PhysicsEntityResponse = 10,
+  /// <summary><c>physics.tile-response</c></summary>
+  PhysicsTileResponse = 11,
   /// <summary><c>combat.immunity-window</c></summary>
   CombatImmunityWindow = 12,
   /// <summary><c>combat.attacker-immunity</c></summary>
@@ -63,8 +59,8 @@ public enum ComponentSystemType : byte
   CombatAttackRequest = 14,
   /// <summary><c>combat.damage-request</c></summary>
   CombatDamageRequest = 15,
-  /// <summary><c>combat.projectile.damage-result</c></summary>
-  CombatProjectileDamageResult = 16,
+  /// <summary><c>physics.contact-receipt</c></summary>
+  PhysicsContactReceipt = 16,
   /// <summary><c>combat.npc.result</c></summary>
   CombatNpcResult = 17,
   /// <summary><c>combat.player.result</c></summary>
@@ -73,12 +69,12 @@ public enum ComponentSystemType : byte
   CombatPlayerDeathRespawn = 19,
   /// <summary><c>combat.life-restore</c></summary>
   CombatLifeRestore = 20,
-  /// <summary><c>combat.projectile.termination</c></summary>
-  CombatProjectileTermination = 21,
+  /// <summary><c>entity.termination</c></summary>
+  EntityTermination = 21,
   /// <summary><c>combat.life-attribute-synchronization</c></summary>
   LifeAttributeSynchronization = 22,
-  /// <summary><c>combat.projectile.item-use-spawn</c></summary>
-  ProjectileItemUseSpawn = 23,
+  /// <summary><c>emission.item-use</c></summary>
+  ItemUseEmission = 23,
 
   // ---- Player ----
   /// <summary><c>player.input.apply</c></summary>
@@ -113,6 +109,12 @@ public enum ComponentSystemType : byte
   WorldTileEntityRequest = 36,
   /// <summary><c>world.interaction.commit</c></summary>
   WorldInteractionCommit = 37,
+  /// <summary><c>world.input.apply</c></summary>
+  WorldInputApply = 53,
+  /// <summary><c>player.input.projection</c></summary>
+  PlayerInputProjection = 54,
+  /// <summary><c>item.input.apply</c></summary>
+  ItemInputApply = 55,
 
   // ---- Attributes And Status Effects ----
   /// <summary><c>attributes.tick</c></summary>

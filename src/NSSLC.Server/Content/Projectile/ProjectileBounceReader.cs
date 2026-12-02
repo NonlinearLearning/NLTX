@@ -1,5 +1,6 @@
 using System;
 using NSSLC.Infrastructure.Lvcs;
+using Terraria.Share.Physics;
 using Terraria.Unshared.Projectiles;
 
 namespace NSSLC.Server.Content.Projectile;
@@ -62,7 +63,7 @@ internal sealed class ProjectileBounceReader : IProjectileSectionReader
       return null;
     }
 
-    if (!TryParseConsumeOrder(bounce.ConsumeOrder, out ProjectileBounceConsumeOrder order))
+    if (!TryParseConsumeOrder(bounce.ConsumeOrder, out PhysicsBounceConsumeOrder order))
     {
       throw new ArgumentException(
           "Unknown bounce consume order '" + bounce.ConsumeOrder + "'.", nameof(prototype));
@@ -74,7 +75,7 @@ internal sealed class ProjectileBounceReader : IProjectileSectionReader
 
   private static bool TryParseConsumeOrder(
       string value,
-      out ProjectileBounceConsumeOrder order)
+      out PhysicsBounceConsumeOrder order)
   {
     return Enum.TryParse(value, ignoreCase: false, out order) && Enum.IsDefined(order);
   }

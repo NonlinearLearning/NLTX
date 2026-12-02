@@ -1,14 +1,14 @@
 # AI 核心
 
-此目录提供统一的 AI 行为绑定与计算入口，底层支持 FluidHTN 分层任务网络和 CrashKonijn
-GOAP 目标规划。实体通过 `AiComponent` 声明 C# 行为绑定；Projectile、NPC、Player 等领域
-可以提供自己的行为选择键、能力/状态组件和 `AiBehavior<TIntent>` 实现，但行为执行仍统一归入
-本 AI 系统。宿主读取
-组件快照，统一调用 `AiBinding<TIntent>.Calculate`，取得 `AiResult<TIntent>`。移动、攻击、
-伤害和其他领域组件更新由消费意图的能力系统提交。AI 行为只返回独立结果；需要更新 Arch
-组件时由对应领域适配器在提交边界完成，AI 绑定本身不直接写 Arch。共享库没有 Arch 依赖，
-宿主可以显式注册绑定和 NPC 适配器到 EcsServer；行为目录、快照提供者和生命周期仍由宿主
-负责，不自动发现。
+所有实体的 AI 行为统一编写在 `Share/AI/AIBehavior/`。生产行为、行为声明和 HTN/GOAP 行为基类位于
+`AIBehavior/System/`，项目自带的两个规划示例位于 `AIBehavior/Examples/`。
+向导的巡游和受阻跳跃、史莱姆的选向、跳跃计时和地空移动规则分别由各自的行为实现。
+[向导行为](AIBehavior/System/GuideAiBehavior.cs) · [史莱姆行为](AIBehavior/System/SlimeAiBehavior.cs)
+
+服务器实体定义通过 `WithAi<TBehavior>()` 绑定行为，装配身份键与所需的能力组件。每个绑定根据声明读取
+组件快照，调用 `Calculate`。行为状态系统提交可观察结果，移动意图系统按身份键调用相应行为的移动规则，
+再经 `MovementAccess.Write` 提交请求。物理系统推进位置与速度。
+[实体定义](../../../NSSLC.Server/Registration/NpcEntityDefinition.cs) · [状态提交](AIBehavior/NpcBehaviorStateSystem.cs) · [移动提交](AIBehavior/NpcMovementIntentSystem.cs)
 
 实体类型、初始组件组合和创建依赖见 [实体定义与组件协作](../Entity/README.md)。实体定义
 不拥有 AI 运行态；`AiEntitySystem` 只维护实体键到绑定的关联，并把计算结果交回宿主。
@@ -24,7 +24,7 @@ Arch 中有几种不同的粒度，不能把它们都叫作“组件”：
 | 粒度 | Arch/NSSLC 表达 | 是否附加到实体 |
 | --- | --- | --- |
 | ECS 状态原子 | `AiComponent`、行为选择、行为状态、目标、感知事实和能力组件 | 是 |
-| AI 功能组合 | `AiComponent + AiBehaviorSelectionComponent + NpcBehaviorStateComponent + NpcTargetComponent` 等组件签名 | 是，以多个组件组合存在 |
+| NPC 行为组件组合 | `AiComponent + AiBehaviorSelectionComponent + NpcBehaviorStateComponent` | 是 |
 | 每实体算法运行态 | `AiBinding<TIntent>` 中的 Planner、GOAP Agent、Context 和动作状态 | 否，由宿主按实体键持有 |
 | 共享 AI 规则入口 | `AiSystem<TIntent>`，注册行为工厂并创建绑定 | 否，不持有实体或 Arch World |
 | Arch 调度适配器 | `BaseSystem<World, EcsServerTickContext>`，查询组件、捕获快照和消费意图 | 是一个系统对象，不是实体组件 |
@@ -35,7 +35,7 @@ Arch 中有几种不同的粒度，不能把它们都叫作“组件”：
 引用、World、Planner 或字典放进 `AiComponent`。一个功能模块可以在模块层面作为整体注册，
 但它的实体状态仍必须拆成可查询的组件。
 
-推荐的实体组合如下：
+生产 NPC 使用以下组件。
 
 ```text
 AiComponent
@@ -43,9 +43,7 @@ AiComponent
 AiBehaviorSelectionComponent
   = BehaviorId + ProfileId，选择内容行为和参数定义
 NpcBehaviorStateComponent
-  = 当前阶段、决策冷却和有限的可观察运行态
-NpcTargetComponent
-  = 当前目标关系或目标版本
+  = 当前阶段、动作阶段、方向与计时槽
 MovementCapabilityComponent / AttributeSetComponent / Combat 状态
   = AI 只读的能力与事实来源
 ```
@@ -60,11 +58,12 @@ MovementCapabilityComponent / AttributeSetComponent / Combat 状态
 ```csharp
 using Arch.Core;
 using System.Numerics;
-using Terraria.Ai;
-using Terraria.Ai.Examples;
-using Terraria.Combat;
-using Terraria.Entity;
-using Terraria.Movement;
+using Terraria.Share.Ai;
+using Terraria.Share.Ai.Examples;
+using Terraria.Share.Combat;
+using Terraria.Share.Entities;
+using Terraria.Share.Movement;
+using Terraria.Share.Relationships;
 
 using World world = World.Create();
 Entity entity = world.Create(
@@ -156,40 +155,21 @@ AI 只能产生请求。`MovementIntent` 可以由 AI 适配器写入或排入�
 3. `Rebind` 先返回旧行为的停止意图，宿主消费这些意图后再继续新行为；
 4. 销毁实体或卸载世界时执行 `Stop → 消费结果 → Dispose → Destroy`。
 
-如果“AI 系统本身是原子模块”意味着调用方希望一个统一入口，可以保留一个模块门面，
-例如 `NpcAiModule` 同时注册感知、目标选择、AI 决策和意图适配器；但这些内部对象仍按
-读写集和提交阶段注册为 Arch 系统，不能把门面实例作为 `AiSystemComponent` 附到每个实体。
+## NPC 行为的输入与提交
 
-## Projectile、NPC 与 Player 的统一行为模型
+`NpcAiRuntime` 注册向导和史莱姆。快照按声明复制位置、速度、着地与生命组件，
+按需采集目标和世界条件。有可见目标时史莱姆可以追击，最近目标隐身时行为保留该观察结果。
+NPC 目录中的战斗系统只按句柄排空回执。[行为目录](AIBehavior/System/NpcAiRuntime.cs) · [快照采集](AIBehavior/System/NpcAiSnapshotProvider.cs)
 
-三类实体使用同一个 `AiSystem<TIntent>`、`AiBinding<TIntent>`、`AiRequirements`、
-`AiSnapshot` 和 `AiResult<TIntent>`。差异只来自行为实现、快照提供者、意图类型和领域适配器：
+NPC 行为身份只由 `AiBehaviorSelectionComponent.BehaviorId` 判定。移动分派读这个键而不是
+`NpcBehaviorStateComponent.Phase`：后者是行为运行结果，史莱姆没有目标时同样产出 `Idle`，
+用它反推身份会把两种 NPC 的路由混在一起。未识别的 `BehaviorId` 写零速度、不跳跃的移动意图，
+不落到任何已知行为的规则里。
 
-| 领域 | 行为选择 | 行为运行态 | 结果适配器 |
-| --- | --- | --- | --- |
-| Projectile | `AiBehaviorSelectionComponent` 的 `BehaviorId`/`ProfileId` | 追踪、反弹等真实能力状态；不保存 AI 心跳组件 | Projectile AI、空间和战斗系统 |
-| NPC | `AiBehaviorSelectionComponent` 的 `BehaviorId`/`ProfileId` | `NpcBehaviorStateComponent`、目标和战斗状态 | NPC AI 适配器、空间和战斗系统 |
-| Player | 玩家行为声明或已验证控制意图 | Player 行为状态或宿主输入状态 | Player 控制适配器、空间和战斗系统 |
-
-因此不建立三套独立的 `ProjectileBehaviorSystem`、`NpcBehaviorSystem` 和 `PlayerBehaviorSystem`
-作为 AI 引擎。领域适配器可以存在，但只做三件事：从领域组件形成快照、消费共享 AI 结果、
-在提交边界写入该领域拥有的运行态或产生 `MovementIntent`/`CombatIntent`。共享 AI 不直接写
-`LocationComponent`、`VelocityComponent`、目标 `LifeComponent`、Buff 列表或属性集合。
-
-NPC 的组件职责固定为：
-
-```text
-AiComponent
-    = C# AiBehavior<TIntent> 的绑定声明
-AiBehaviorSelectionComponent
-    = BehaviorId + ProfileId，选择内容行为和不可变参数
-NpcBehaviorStateComponent
-    = 当前阶段、阶段进入 Tick、决策冷却、动作阶段和有限的可观察行为槽位
-NpcTargetComponent
-    = 当前目标关系
-NpcCombatStateComponent
-    = 攻击请求或受击过程的领域状态
-```
+`AiComponent.Enabled == false` 时，NPC AI 宿主先 `Stop` 对应绑定并消费返回的全部清理意图，
+再把 `NpcBehaviorStateComponent` 整体写成默认值；禁用期间每 tick 都维持默认值，没有绑定时
+只做归零而不调用要求绑定存在的停止入口。行为的私有运行时字段由各自的 `StopCore` 复位，
+因此重新启用后从初始周期重新开始，不会接上禁用前的计时、方向或槽位。
 
 `NpcBehaviorStateComponent` 不是 Planner 容器，也不是 NPC 的全部状态收容处。HTN Planner、
 GOAP Agent、Context、World、Arch Entity、服务引用和其他算法运行态由每个实体的 `AiBinding`
@@ -219,10 +199,8 @@ GOAP Agent、Context、World、Arch Entity、服务引用和其他算法运行�
 | `BehaviorId` | 内容领域稳定的行为选择键 |
 | `ProfileId` | 不可变行为参数配置键 |
 
-Definition/Lifecycle Resolver 负责确认行为键、Profile 和 C# 行为注册兼容后，才调用
-`AiSystem<TIntent>.Bind`。共享 AI 系统不在运行时各处重复 `switch (BehaviorId)`。
-追踪、反弹、重力等能力由具体组件是否存在表达，行为通过 `AiRequirements` 声明自己需要的
-组件快照和只读事实；能力系统和空间系统负责提交结果。
+`NpcEntityDefinition` 为原型装配行为类型和选择组件。原型与移动分派从行为类读取同一个
+`BehaviorId` 常量。开服和刷怪使用已注册的行为类型创建绑定，`ProfileId` 随选择组件保存。
 
 ## 统一对外 API
 
@@ -263,8 +241,8 @@ flowchart LR
 ```csharp
 using System.Collections.Generic;
 using System.Numerics;
-using Terraria.Ai;
-using Terraria.Ai.Examples;
+using Terraria.Share.Ai;
+using Terraria.Share.Ai.Examples;
 
 AiSystem<ExampleAiIntent> system = ExampleAiUsage.CreateSystem();
 AiComponent component = AiComponent.For<SlimeAiBehavior>();
@@ -294,18 +272,19 @@ pending.AddRange(binding.Stop().Intents);
 
 ### 声明与目录
 
-一条声明同时携带三件事，宿主不再分散地各说一遍：
+生产向导的声明指定行为类型、组件输入和实例工厂。
 
 ```csharp
 AiRequirements reads = AiRequirements.Empty
-    .Require<ExampleMovementComponent>()
-    .Require<ExampleTargetComponent>();
-AiBehaviorDeclaration<ExampleAiIntent> declaration =
-    AiBehaviorDeclaration<ExampleAiIntent>.For<SlimeAiBehavior>(
-        static requirements => new SlimeAiBehavior(requirements),
+    .Require<LocationComponent>()
+    .Require<VelocityComponent>()
+    .Require<GroundingComponent>();
+AiBehaviorDeclaration<NpcAiIntent> declaration =
+    AiBehaviorDeclaration<NpcAiIntent>.For<GuideAiBehavior>(
+        static requirements => new GuideAiBehavior(requirements),
         reads);
 
-AiBehaviorCatalog<ExampleAiIntent> catalog = new();
+AiBehaviorCatalog<NpcAiIntent> catalog = new();
 catalog.Add(declaration);
 catalog.Seal();          // 之后 Add 抛异常
 ```
@@ -315,16 +294,16 @@ catalog.Seal();          // 之后 Add 抛异常
 行为若要把读取写在内部，就必须重复声明一次，而这需要绕开工厂，属于显式改代码而非静默漂移。
 
 ```csharp
-AiSystem<ExampleAiIntent> system = new();
-foreach (AiBehaviorDeclaration<ExampleAiIntent> d in catalog.Declarations)
+AiSystem<NpcAiIntent> system = new();
+foreach (AiBehaviorDeclaration<NpcAiIntent> d in catalog.Declarations)
 {
   system.Register(d);   // 直接注册声明，不再手写工厂
 }
 ```
 
 目录是组合根的东西：`Seal()` 之后不可变，键是行为 `Type`（与 `AiComponent` 携带的字段一致）。
-它只管「有哪些行为、各读什么」；「各能发什么」属于玩法侧，由玩法自己的目录承载——
-例如 NPC 域用 `NpcAiCatalog` 包一层，把 `Emits` 保持为强类型枚举，而不是给共享层再加一个泛型参数。
+它只管「有哪些行为、各读什么」；「各能发什么」由 `TIntent` 类型本身表达，目录不维护第二份
+种类清单。向导和史莱姆共用 `AiBehaviorCatalog<NpcAiIntent>`。
 
 ### 输入需求
 
@@ -412,11 +391,11 @@ Slot 和工厂接口均由上游核心实现。
 
 `BaseContext` 使用 byte 数组和索引是 FluidHTN 的规划状态存储约定。新领域代码可继承
 `EnumContext<TState>`，通过命名枚举读取和修改事实，不需要在业务代码散落 `ai[1]` 一类
-数字索引。示例 `BasicFramework/Examples/SlimeContext.cs` 与 `SlimeDomain.cs` 展示等待/跳跃选择：
+数字索引。等待和跳跃的选择见 [SlimeContext](AIBehavior/Examples/SlimeContext.cs) 与 [SlimeDomain](AIBehavior/Examples/SlimeDomain.cs)。
 
 ```csharp
-using Terraria.Ai.Examples;
-using Terraria.Ai.Htn;
+using Terraria.Share.Ai.Examples;
+using Terraria.Share.Ai.Htn;
 
 SlimeContext context = new();
 context.SetState(SlimeFact.HasTarget, true);
@@ -467,9 +446,9 @@ Unity Jobs/Burst 与 Native 容器由同步 .NET 集合和 `System.Numerics.Vect
 不要在构建后修改图，也不要并发 Dispose。
 
 ```csharp
-using Terraria.Ai.Examples;
-using Terraria.Ai.Goap.Resolver;
-using Terraria.Ai.Goap.Runtime;
+using Terraria.Share.Ai.Examples;
+using Terraria.Share.Ai.Goap.Resolver;
+using Terraria.Share.Ai.Goap.Runtime;
 
 AttackAction attack = new();
 attack.Created(); // 定义完成配置后调用一次；共享定义不按 Agent 重复创建。
@@ -489,7 +468,7 @@ agent.Run(deltaTime);
 请求记录到 `AiOutput`。每个 Agent 应有自己的 WorldData 与 GoapActionProvider。
 为兼容 Terraria 的二维坐标，传给 Vector3 的 Z 设为 0；所有位置、范围和距离倍率使用相同单位。
 
-示例 `BasicFramework/Examples/AttackAction.cs` 只调用 `ICombatAiEnvironment` 发起攻击和查询结束状态。
+攻击示例调用 `ICombatAiEnvironment` 发起攻击和查询结束状态。[AttackAction](AIBehavior/Examples/AttackAction.cs)
 实际伤害仍由战斗系统提交。GOAP 的 `IEffect` 是图搜索的规划连线描述，不会修改 WorldData、
 ECS 组件或生命值；动作完成后，系统应从真实实体状态重新感知并规划。
 
@@ -533,12 +512,8 @@ Agent 保持空闲，感知或目标变化后由宿主调用 `ResolveAction()`�
 此移植保留 HTN 规划内核和 GOAP 主要图解析/动作生命周期，但没有移植 Unity 编辑器资产、
 ScriptableObject 配置工作流、反射数据注入、MonoBehaviour 事件、定时器、自动传感器调度、
 AgentType 配置检查或并行 Job 调度。请通过本项目的 ECS 系统和显式接口适配这些职责。
-框架尚未注册到服务器系统调度；示例也不是史莱姆服务器 AI 的替换实现。
-
-本次统一层与整个 AI 目录共 148 个 C# 文件已独立编译，0 警告、0 错误；产物为
-`Build/bin/Terraria.Components/AI.Binding.Validation.dll`。这只覆盖 AI 源码切片，不代表完整
-组件项目或服务器构建通过。未新增或运行测试，未运行服务器，因此目前没有行为、性能、
-线程安全或旧 AI 等价验证。
+服务器注册向导和史莱姆两个生产行为。HTN 和 GOAP 示例通过各自的绑定独立运行。
+[服务器行为目录](AIBehavior/System/NpcAiRuntime.cs) · [生产行为验证](../../../../Test/Terraria.Components/Terraria.Npc.Ai/Program.cs) · [示例验证](../../../../Test/Terraria.Components/Terraria.Npc.Ai/SharedApiUsage.cs)
 
 
 

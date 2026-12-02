@@ -21,11 +21,13 @@
 | 内容 | 类型 | 用途 |
 | --- | --- | --- |
 | 数值贡献 | `AttributeContribution[]` | 进入 `AttributeSetComponent`，随来源整体撤销 |
-| 行为贡献 | `BuffBehaviorContribution[]` | 物化为 `InvisibilityComponent`、`StunComponent`、`DamageImmunityStatusComponent` 等 |
+| 行为贡献 | `BuffBehaviorContribution[]` | 只含非周期种类，物化为 `InvisibilityComponent`、`StunComponent`、`DamageImmunityStatusComponent` 等 |
 | 周期效果 | `BuffPeriodicEffect[]` | 物化为 `LifeRegenerationComponent` / `DamageOverTimeComponent`，再由周期系统产生请求 |
 | 即时效果 | 尚未建模 | 迁移债；当前用明确请求组件表达 |
 
 `BuffBehaviorKind` 是行为分类键，不是属性键：行为不会以浮点 `StatusFlag` 写进属性系统。
+周期种类（`DamageOverTime`、`PeriodicHeal`）只属于 `BuffPeriodicEffect`，行为贡献构造时就拒绝它们，
+因此同一种周期效果在定义里只有一个声明处。
 
 ## 与根层的关系
 

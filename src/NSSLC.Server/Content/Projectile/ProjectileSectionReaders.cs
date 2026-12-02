@@ -16,6 +16,5 @@ internal static class ProjectileSectionReaders
       new ProjectileLiquidReader(),
       new ProjectilePenetrationReader(),
       new ProjectileBounceReader(),
-      new ProjectileHomingReader(),
   ];
 }

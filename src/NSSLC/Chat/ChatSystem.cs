@@ -267,23 +267,18 @@ public sealed class ChatSystem : BaseSystem<ArchWorld, EcsServerTickContext>
       ChatBroadcastQueueComponent broadcasts,
       EntityRuntimeHandle? onlyFor)
   {
-    broadcasts.Enqueue(new ChatBroadcast(
+    // 一份消息值同时给出站事实和历史使用：字段只有一处来源。
+    ChatMessage message = new(
         channel,
         speaker.DisplayName,
         text,
         ChatNetTextFrame.ServerAuthorId,
-        color,
-        onlyFor,
-        tick));
+        tick);
+    broadcasts.Enqueue(new ChatBroadcast(message, color, onlyFor));
     // 私有回复不进入历史：历史是给后来者读的公开行。
     if (onlyFor is null)
     {
-      _store.Record(new ChatMessage(
-          channel,
-          speaker.DisplayName,
-          text,
-          ChatNetTextFrame.ServerAuthorId,
-          tick));
+      _store.Record(message);
     }
   }
 

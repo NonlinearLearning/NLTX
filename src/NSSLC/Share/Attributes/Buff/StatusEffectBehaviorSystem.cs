@@ -50,34 +50,16 @@ public sealed class StatusEffectBehaviorSystem : BaseSystem<ArchWorld, EcsServer
               continue;
             }
 
+            // 两个循环各管一类：普通行为只写来源集合，周期定义只写治疗/伤害条目。
+            // 种类在定义侧就被分开，这里不再需要"这个种类会不会也是周期"的判断。
             foreach (BuffBehaviorContribution behavior in definition.Behaviors)
             {
-              AddBehavior(
-                  active,
-                  behavior.Kind,
-                  behavior.PeriodTicks,
-                  behavior.Magnitude,
-                  currentTick,
-                  damage,
-                  healing,
-                  invisible,
-                  stunned,
-                  immune);
+              AddSourceBehavior(active, behavior.Kind, invisible, stunned, immune);
             }
 
             foreach (BuffPeriodicEffect periodic in definition.PeriodicEffects)
             {
-              AddBehavior(
-                  active,
-                  periodic.Kind,
-                  periodic.PeriodTicks,
-                  periodic.Magnitude,
-                  currentTick,
-                  damage,
-                  healing,
-                  invisible,
-                  stunned,
-                  immune);
+              AddPeriodicEffect(active, periodic, currentTick, damage, healing);
             }
           }
 
@@ -93,35 +75,15 @@ public sealed class StatusEffectBehaviorSystem : BaseSystem<ArchWorld, EcsServer
         });
   }
 
-  private static void AddBehavior(
+  private static void AddSourceBehavior(
       ActiveBuff active,
       BuffBehaviorKind kind,
-      int periodTicks,
-      int magnitude,
-      int tick,
-      IDictionary<long, DamageOverTimeEntry> damage,
-      IDictionary<long, LifeRegenerationEntry> healing,
       ISet<long> invisible,
       ISet<long> stunned,
       ISet<long> immune)
   {
-    int scaledMagnitude = checked(magnitude * active.Stacks);
     switch (kind)
     {
-      case BuffBehaviorKind.DamageOverTime:
-        damage[active.SourceId] = new DamageOverTimeEntry(
-            active.SourceId,
-            periodTicks,
-            scaledMagnitude,
-            tick + periodTicks);
-        break;
-      case BuffBehaviorKind.PeriodicHeal:
-        healing[active.SourceId] = new LifeRegenerationEntry(
-            active.SourceId,
-            periodTicks,
-            scaledMagnitude,
-            tick + periodTicks);
-        break;
       case BuffBehaviorKind.Invisibility:
         invisible.Add(active.SourceId);
         break;
@@ -136,6 +98,36 @@ public sealed class StatusEffectBehaviorSystem : BaseSystem<ArchWorld, EcsServer
         break;
       default:
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown Buff behavior.");
+    }
+  }
+
+  private static void AddPeriodicEffect(
+      ActiveBuff active,
+      BuffPeriodicEffect periodic,
+      int tick,
+      IDictionary<long, DamageOverTimeEntry> damage,
+      IDictionary<long, LifeRegenerationEntry> healing)
+  {
+    int scaledMagnitude = checked(periodic.Magnitude * active.Stacks);
+    switch (periodic.Kind)
+    {
+      case BuffBehaviorKind.DamageOverTime:
+        damage[active.SourceId] = new DamageOverTimeEntry(
+            active.SourceId,
+            periodic.PeriodTicks,
+            scaledMagnitude,
+            tick + periodic.PeriodTicks);
+        break;
+      case BuffBehaviorKind.PeriodicHeal:
+        healing[active.SourceId] = new LifeRegenerationEntry(
+            active.SourceId,
+            periodic.PeriodTicks,
+            scaledMagnitude,
+            tick + periodic.PeriodTicks);
+        break;
+      default:
+        throw new ArgumentOutOfRangeException(
+            nameof(periodic), periodic.Kind, "Unknown Buff periodic effect.");
     }
   }
 

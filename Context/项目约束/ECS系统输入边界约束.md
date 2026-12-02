@@ -22,8 +22,7 @@
   `ISpatialWorldQuery`、`IWorldInteractionWorld`；以及 `Seal()` 之后冻结的目录对象。当前已冻结的
   目录为 `ChatCommandCatalog`、`ProjectileBehaviorCatalog`、`ProjectileCatalog`、
   `CombatAttackCatalog`、`ItemRegistry`、`ItemUseCatalog` 和 `PacketGateway`。**没有 `Seal()` 的
-  注册表（当前是 `BuffRegistry`、`ProjectileRuntimeRegistry`）不算不可变目录对象**，它们仍可被
-  注册写入。
+  注册表（当前是 `BuffRegistry`）不算不可变目录对象**，它们仍可被注册写入。
 
 ## 规则 1：跨域输入走请求组件
 

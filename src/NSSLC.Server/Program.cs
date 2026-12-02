@@ -154,15 +154,15 @@ internal static class Program
         new Vector2(slimeSpawnTileX * 16f, slimeSurfaceY),
         true,
         1);
-    npcAi.AttachGuide(guide);
-    npcAi.AttachSlime(slime);
+    npcAi.Attach(guide, ecsWorld.Get<AiComponent>(guide));
+    npcAi.Attach(slime, ecsWorld.Get<AiComponent>(slime));
     ServerLog.Info(
         "ecs.npc.spawned",
         $"guide=world-spawn:{loadedWorld.Environment.SpawnTileX},{loadedWorld.Environment.SpawnTileY} " +
         $"slime=world-spawn+3tiles:{loadedWorld.Environment.SpawnTileX + 3}," +
         $"{loadedWorld.Environment.SpawnTileY} guideSurfaceTileY={guideSurfaceTileY} " +
         $"slimeSurfaceTileY={slimeSurfaceTileY}");
-    ProjectileRuntimeRegistry projectiles = new(entities);
+    // 投射物没有自己的运行时注册表：句柄分配、绑定与代次都由共享 EntityRuntimeRegistry 执行。
     // 投射物内容族走 LVCS：装配代码只声明"要 ProjectileCatalog"，由注册表选出唯一 codec。
     ProjectileCatalog projectileDefinitions = LoadProjectileCatalog();
     // 攻击定义由投射物内容生成：投射物只引用攻击 id，伤害语义仍归 Combat。
@@ -172,9 +172,9 @@ internal static class Program
     // 伤害请求与结果队列各自挂在专用世界级实体上，跨域只通过组件传递。
     _ = ecsWorld.Create(new CombatDamageRequestQueueComponent());
     _ = ecsWorld.Create(new CombatDamageResultQueueComponent());
-    // 投射物终止队列挂在世界级实体上，生命周期、命中适配器与寿命推进共享同一组件。
-    _ = ecsWorld.Create(new ProjectileTerminationQueueComponent());
-    _ = ecsWorld.Create(new ProjectileSpawnQueueComponent());
+    // 实体终止队列挂在世界级实体上：物理响应、寿命推进与回执结算都写它，由生命周期 owner 提交。
+    _ = ecsWorld.Create(new EntityTerminationQueueComponent());
+    _ = ecsWorld.Create(new EntitySpawnQueueComponent());
     // 发射意图队列：各域只声明"在哪朝哪射什么"，解析与生成归投射物域。
     _ = ecsWorld.Create(new EmissionQueueComponent());
     // 世界物品变更请求队列：跨域只表达意图，由 World 域自己执行。
@@ -196,19 +196,27 @@ internal static class Program
     _ = ecsWorld.Create(new LifeRestoreRequestQueueComponent());
     // 玩家输入请求队列：Communication 只翻译意图，Player 域执行坐标与物品栏写入。
     _ = ecsWorld.Create(new PlayerInputRequestQueueComponent());
+    // 世界外部输入队列：通信协调层逐条写入，World 域在依赖地块的模拟之前提交。
+    _ = ecsWorld.Create(new WorldInputRequestQueueComponent());
+    // 本轮入站候选：准备节点按全局序号填充，会话节点按同一顺序 Evaluate → Accept。
+    _ = ecsWorld.Create(new CommunicationIngressCandidateBufferComponent());
+    // 玩家输入提交事实：投影只读事实里的权威槽值生成回显，不读原始请求。
+    _ = ecsWorld.Create(new PlayerInputCommitFactQueueComponent());
+    // 世界物品外部输入队列：通信协调层逐条写入，Item 域在 ItemTick 取快照之前提交。
+    _ = ecsWorld.Create(new ItemInputRequestQueueComponent());
     // MovementIntent 由 Scheduling 运行时访问帧直接绑定到 Movement owner；不再创建世界级请求队列。
     // 接触事实队列挂在专用世界级实体上，宿主不再持有队列对象。
     _ = ecsWorld.Create(new PhysicsContactQueueComponent());
     // 瓦片接触事实同样挂专用实体：空间协调系统发现它才写，反弹/贴壁策略在 P4 消费。
     _ = ecsWorld.Create(new TileContactQueueComponent());
-    // 行为目录要在生命周期之前就绪：生成期装配 AI 声明需要解析 behaviorType（D4）。
-    ProjectileBehaviorCatalog projectileBehaviors = CreateProjectileBehaviorProfiles();
-    ProjectileLifecycleSystem projectileLifecycle = new(
-        ecsWorld,
-        projectileDefinitions,
-        projectileBehaviors,
-        projectiles);
-    ProjectileHitResolutionSystem projectileHits = new(ecsWorld, entities);
+    // 生成 owner 是共享的：定义通过只读解析器取得，组件装配、deferred ticket 与句柄注册都在这里。
+    EntitySpawnOwner entitySpawnOwner = new(ecsWorld, projectileDefinitions, entities);
+    // 生命周期 owner 是共享的：终止去重、原因优先级、句柄历史与结构销毁都在这里。
+    EntityLifecycleOwner entityLifecycle = new(ecsWorld, entities);
+    // 接触响应、攻击发布与回执结算都是共享 Physics 系统：它们只认能力组件，不认内容族。
+    PhysicsTileResponseSystem tileResponse = new(ecsWorld, entities);
+    PhysicsEntityResponseSystem entityResponse = new(ecsWorld, entities, attackDefinitions);
+    PhysicsContactReceiptSystem receipt = new(ecsWorld, entities, entities);
     PhysicsContactCaptureSystem physicsContacts = new(
         ecsWorld,
         worldRuntime,
@@ -233,14 +241,8 @@ internal static class Program
     NpcBehaviorStateSystem npcBehaviorState = new(
         ecsWorld,
         npcAi.Entities,
-        npcAiSnapshots,
-        npcAi.Catalog);
+        npcAiSnapshots);
     NpcMovementIntentSystem npcMovementIntent = new(ecsWorld, entities);
-    ProjectileTileResolutionSystem projectileTiles = new(
-        ecsWorld,
-        projectileHits,
-        entities,
-        entities);
     // 传入句柄解析器：命中瓦片时要把接触事实归属到实体，否则接触无人可指。
     SpatialSimulationCoordinatorSystem spatialSimulation = new(
         ecsWorld,
@@ -287,6 +289,36 @@ internal static class Program
         new IPEndPoint(IPAddress.Loopback, ListenPort));
     CommunicationIngressPreparationSystem preparation =
         new(ecsWorld, communication.Ingress, playerLifecycle);
+    TerrariaProtocolOptions protocolOptions = new()
+    {
+      WorldWidth = worldWidth,
+      WorldHeight = worldHeight,
+      SpawnTileX = loadedWorld.Environment.SpawnTileX,
+      SpawnTileY = loadedWorld.Environment.SpawnTileY,
+      WorldName = loadedWorld.Header.WorldName,
+      WorldId = loadedWorld.Header.WorldId,
+      WorldGuid = loadedWorld.Header.UniqueId ?? Guid.Empty,
+      WorldGeneratorVersion = loadedWorld.Header.WorldGeneratorVersion ?? 0,
+      GameMode = loadedWorld.Header.GameMode,
+      WorldSurface = checked((short)loadedWorld.Environment.WorldSurface),
+      RockLayer = checked((short)loadedWorld.Environment.RockLayer),
+      WorldTime = checked((int)loadedWorld.Environment.Time),
+      DayTime = loadedWorld.Environment.DayTime,
+      MoonPhase = checked((byte)loadedWorld.Environment.MoonPhase),
+      WorldTiles = loadedWorld.Tiles,
+      FrameImportant = loadedWorld.FrameImportant.ToArray()
+    };
+    // 包处理器只建一次：网关路由由它导出，协作层未接管的消息也回到同一个实例，
+    // 两份处理器意味着两份协议状态机与两套区段缓存。
+    ICommunicationPacketHandler packetHandler = CreatePacketHandler(
+        ecsWorld,
+        entities,
+        attackDefinitions,
+        worldItems,
+        protocolOptions);
+    CommunicationIngressRouteCatalog ingressRoutes =
+        CreateIngressRoutes(TerrariaProtocolAdmissionHandler.DescribeEnabledInboundRoutes());
+    CommunicationIngressGateway ingressGateway = new(ingressRoutes);
 
     IReadOnlyList<EcsServerSystemRegistration> registrations = BuildRegistrations(
         ecsWorld,
@@ -295,9 +327,11 @@ internal static class Program
         sessionPlayers,
         attackDefinitions,
         physicsContacts,
-        projectileHits,
-        projectileLifecycle,
-        projectileTiles,
+        entityLifecycle,
+        entitySpawnOwner,
+        tileResponse,
+        entityResponse,
+        receipt,
         communication,
         playerLifecycle,
         worldTick,
@@ -328,25 +362,9 @@ internal static class Program
             worldRuntime,
             worldItems,
             loadedWorld.FrameImportant),
-        new TerrariaProtocolOptions
-        {
-          WorldWidth = worldWidth,
-          WorldHeight = worldHeight,
-          SpawnTileX = loadedWorld.Environment.SpawnTileX,
-          SpawnTileY = loadedWorld.Environment.SpawnTileY,
-          WorldName = loadedWorld.Header.WorldName,
-          WorldId = loadedWorld.Header.WorldId,
-          WorldGuid = loadedWorld.Header.UniqueId ?? Guid.Empty,
-          WorldGeneratorVersion = loadedWorld.Header.WorldGeneratorVersion ?? 0,
-          GameMode = loadedWorld.Header.GameMode,
-          WorldSurface = checked((short)loadedWorld.Environment.WorldSurface),
-          RockLayer = checked((short)loadedWorld.Environment.RockLayer),
-          WorldTime = checked((int)loadedWorld.Environment.Time),
-          DayTime = loadedWorld.Environment.DayTime,
-          MoonPhase = checked((byte)loadedWorld.Environment.MoonPhase),
-          WorldTiles = loadedWorld.Tiles,
-          FrameImportant = loadedWorld.FrameImportant.ToArray()
-        },
+        ingressGateway,
+        packetHandler,
+        protocolOptions,
         preparation);
     EnsureRequiredReasons(registrations);
     EcsServerRegistrationOrder.ValidateDataFlow(registrations);
@@ -401,7 +419,7 @@ internal static class Program
           $"world={worldWidth}x{worldHeight} " +
           $"path={ServerLog.Quote(loadedWorld.Path)} spawn={loadedWorld.Environment.SpawnTileX}," +
           $"{loadedWorld.Environment.SpawnTileY}");
-      await RunTicksAsync(server, worldTick, communication, projectileHits, shutdown.Token)
+      await RunTicksAsync(server, worldTick, communication, receipt, shutdown.Token)
           .ConfigureAwait(false);
     }
     catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -455,8 +473,8 @@ internal static class Program
       ComponentSystemType.NpcAiIntent,
       ComponentSystemType.CombatAttackRequest,
       ComponentSystemType.CombatDamageRequest,
-      ComponentSystemType.CombatProjectileDamageResult,
-      ComponentSystemType.CombatProjectileTermination,
+      ComponentSystemType.PhysicsContactReceipt,
+      ComponentSystemType.EntityTermination,
     ];
 
     Dictionary<ComponentSystemType, string?> reasons = [];
@@ -600,46 +618,6 @@ internal static class Program
     return commands;
   }
 
-  /// <summary>投射物行为目录：行为 id 与 profile id 的形状在代码里，数值在内容里。</summary>
-  /// <remarks>
-  /// profile 里的 <c>turnRate</c> / <c>range</c> / <c>maximumSpeed</c> 故意留 0：0 表示"用能力组件上的
-  /// 内容值"。这样同一套行为可以服务多条内容条目，不必为每个数值新建 profile。
-  /// </remarks>
-  private static ProjectileBehaviorCatalog CreateProjectileBehaviorProfiles()
-  {
-    ProjectileBehaviorCatalog catalog = new();
-    catalog.Register(new ProjectileBehaviorProfile(
-        new AiBehaviorId("Straight"),
-        new AiBehaviorProfileId("arrow.default"),
-        typeof(ProjectileStraightAiBehavior),
-        AiRequirements.Empty.Require<Terraria.Share.Movement.VelocityComponent>(),
-        maximumSpeed: 0f,
-        turnRate: 0f,
-        range: 0f));
-    catalog.Register(new ProjectileBehaviorProfile(
-        new AiBehaviorId("HomingProjectile"),
-        new AiBehaviorProfileId("homing.default"),
-        typeof(ProjectileHomingAiBehavior),
-        AiRequirements.Empty
-            .Require<LocationComponent>()
-            .Require<Terraria.Share.Movement.VelocityComponent>()
-            .Require<ProjectileHomingCapabilityComponent>()
-            .Require<ProjectileTargetFact>(),
-        maximumSpeed: 0f,
-        turnRate: 0f,
-        range: 0f));
-    catalog.Register(new ProjectileBehaviorProfile(
-        new AiBehaviorId("Straight"),
-        new AiBehaviorProfileId("bouncer.default"),
-        typeof(ProjectileStraightAiBehavior),
-        AiRequirements.Empty.Require<Terraria.Share.Movement.VelocityComponent>(),
-        maximumSpeed: 0f,
-        turnRate: 0f,
-        range: 0f));
-    catalog.Seal();
-    return catalog;
-  }
-
   private static (EcsSegmentPlan<ComponentSystemType> Plan, SchedulingMode Mode) BuildDefaultSegments(
       IReadOnlyList<EcsServerSystemRegistration> registrations)
   {
@@ -657,7 +635,7 @@ internal static class Program
     EcsBarrierContract.Validate(selected, writers, readers);
     ServerLog.Info(
         "ecs.scheduling.roles",
-        $"mode={(mode == SchedulingMode.Compiled ? "compiled" : "segmented")} " +
+        $"mode={ModeName(mode)} " +
         $"writers={writers.Length} readers={readers.Length} " +
         $"barrierAfter={selected.BarrierAfterSegmentIndex} segments={selected.SegmentCount}");
     return (selected, mode);
@@ -667,6 +645,9 @@ internal static class Program
   {
     Segmented,
     Compiled,
+
+    /// <summary>The two-DAG compiled graph supplies the order and the barrier position.</summary>
+    Graph,
   }
 
   private static (EcsSegmentPlan<ComponentSystemType> Plan, SchedulingMode Mode) SelectScheduling(
@@ -677,13 +658,52 @@ internal static class Program
     string mode = Environment.GetEnvironmentVariable("NSSLC_ECS_SCHEDULING") is { Length: > 0 } value
         ? value.Trim().ToLowerInvariant()
         : "segmented";
+    if (mode == "graph")
+    {
+      // 四个网络节点随逻辑图一起编译：IngressCutoff/Receive 在逻辑起点之前，
+      // Forward/Send 在逻辑终点之后，顺序由网络图自己的边决定。
+      SegmentGraphScheduling.Result bridged = SegmentGraphScheduling.Build(
+          EcsServerRegistrationOrder.Declared,
+          EcsServerRegistrationOrder.DataFlow,
+          structuralWriters,
+          freshEntityReaders,
+          segmented,
+          SegmentBarrierPolicy.Latest,
+          IngressNetworkNodes.CreateDag(),
+          IngressNetworkNodes.CreatePlacements());
+      foreach (string line in bridged.Report)
+      {
+        ServerLog.Info("ecs.scheduling.graph", line);
+      }
+
+      // 诊断开关：强制采纳段图计划，用于真实世界双跑取证。它不是生产路径——生产采纳仍以
+      // "与冻结表逐位一致"为唯一条件。设了它就必须在日志里喊出来，避免被误当默认行为。
+      bool forceAdopt = Environment.GetEnvironmentVariable("NSSLC_ECS_SCHEDULING_FORCE_ADOPT") is
+          { Length: > 0 } force && force.Trim() == "1";
+      bool adopted = bridged.Adopted || (forceAdopt && bridged.Projected is not null);
+      if (forceAdopt && !bridged.Adopted)
+      {
+        ServerLog.Warning(
+            "ecs.scheduling.graph_force_adopted",
+            "NSSLC_ECS_SCHEDULING_FORCE_ADOPT=1: the divergent graph plan is being run for a " +
+            "double-run measurement. This is a diagnostic path, not a production adoption.");
+      }
+
+      ServerLog.Info(
+          "ecs.scheduling.graph_adopted",
+          $"adopted={adopted} forced={forceAdopt && !bridged.Adopted}; the frozen segmented table " +
+          "keeps running unless every position and the barrier position match exactly.");
+      return (adopted ? bridged.Projected! : bridged.Plan,
+          adopted ? SchedulingMode.Graph : SchedulingMode.Segmented);
+    }
+
     if (mode != "compiled")
     {
       if (mode != "segmented")
       {
         ServerLog.Warning(
             "ecs.scheduling.unknown_mode",
-            $"NSSLC_ECS_SCHEDULING='{mode}' is not segmented|compiled; using segmented.");
+            $"NSSLC_ECS_SCHEDULING='{mode}' is not segmented|compiled|graph; using segmented.");
       }
 
       return (segmented, SchedulingMode.Segmented);
@@ -777,6 +797,13 @@ internal static class Program
     return (compiled, SchedulingMode.Compiled);
   }
 
+  private static string ModeName(SchedulingMode mode) => mode switch
+  {
+    SchedulingMode.Compiled => "compiled",
+    SchedulingMode.Graph => "graph",
+    _ => "segmented",
+  };
+
   private static (ComponentSystemType[] Writers, ComponentSystemType[] Readers) PartitionRoles(
       IReadOnlyList<EcsServerSystemRegistration> registrations)
   {
@@ -805,9 +832,11 @@ internal static class Program
       SessionPlayerSource sessionPlayers,
       CombatAttackCatalog attackDefinitions,
       PhysicsContactCaptureSystem physicsContacts,
-      ProjectileHitResolutionSystem projectileHits,
-      ProjectileLifecycleSystem projectileLifecycle,
-      ProjectileTileResolutionSystem projectileTiles,
+      EntityLifecycleOwner entityLifecycle,
+      EntitySpawnOwner entitySpawnOwner,
+      PhysicsTileResponseSystem tileResponse,
+      PhysicsEntityResponseSystem entityResponse,
+      PhysicsContactReceiptSystem receipt,
       CommunicationHostRuntime communication,
       ICommunicationSessionPlayerLifecycle playerLifecycle,
       WorldTickSystem worldTick,
@@ -834,6 +863,8 @@ internal static class Program
       NpcNetworkIdentitySystem npcNetwork,
       NpcNetworkProjectionSystem npcProjection,
       WorldNetworkProjectionSystem worldProjection,
+      ICommunicationIngressGateway ingressGateway,
+      ICommunicationPacketHandler packetHandler,
       TerrariaProtocolOptions protocolOptions,
       CommunicationIngressPreparationSystem preparation)
   {
@@ -844,6 +875,12 @@ internal static class Program
         new PlayerInputRequestSystem(world, entities, inventories),
         reason: "Preparation communication facts must be available before player input is applied.",
         runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
+    // 外部世界输入（包 17）必须早于任何依赖地块的模拟：本节点只消费外部队列，
+    // 原有的实体请求槽仍由 Commit 段的 WorldInteractionCommit 消费。
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.WorldInputApply,
+        new WorldInputApplySystem(world, worldInteractions, entities),
+        reason: "External world input must commit before any simulation reads the tile state."));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.LifeAttributeSynchronization,
         lifeAttributeSynchronization,
@@ -856,62 +893,80 @@ internal static class Program
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.ChatNetworkProjection,
         new ChatNetworkProjectionSystem(world, entities), readsFreshEntities: true));
-    // 世界物品请求只在 Commit 阶段执行。Projection 可以表达掉落意图，但权威
-    // ItemStore 只能由这个 Commit owner 写入；投影产生的请求留到下一 tick。
+    // 世界物品有两个提交点，共用同一个 ItemSystem 与同一份 ItemStore：
+    //   ItemInputApply  —— 外部输入（包 21/39/151），在 ItemTick 取快照之前；
+    //   ItemRequestCommit —— 模拟与投影产生的内部请求，仍在屏障前的原提交点。
+    // 两处各持一个写入实现，就有了两个写者，因此这里只构造一次。
+    ItemSystem itemSystem = new(world, worldItems);
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.ItemInputApply,
+        new ItemInputApplySystem(
+            world,
+            itemSystem,
+            worldItems,
+            entities,
+            PlayerInputCommitFactQueue.Require(world)),
+        reason: "External world-item input must commit before ItemTick takes its snapshot."));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.ItemRequestCommit,
-        new ItemSystem(world, worldItems),
+        itemSystem,
         reason: "World-item requests mutate the authoritative store only at the Commit barrier."));
+    // 玩家输入的权威回显：只读提交事实，拒绝不产生回显。排在出站提交之前。
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.PlayerInputProjection,
+        new PlayerInputNetworkProjectionSystem(world),
+        reason: "Slot echoes must be generated from committed facts, before the outbound submit."));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.NetworkWorldProjection,
         worldProjection,
         reason: "World network projection observes the committed world-item store and emits intents for the next Commit.", readsFreshEntities: true));
-    registrations.AddRange(CommunicationSystemRegistration.CreateGame(
+    // 网关与协作层只接管包 17：其余已启用路由继续由原包处理器处理，行为不变。
+    ServerCoordinationRouteCatalog coordinationRoutes = CreateCoordinationRoutes();
+    ServerCoordinationIngress coordination = new(world, packetHandler, coordinationRoutes);
+    registrations.AddRange(CommunicationSystemRegistration.Create(
         world,
-        entities,
-        attackDefinitions,
+        packetHandler,
         communication.OutboundPort,
-        protocolOptions: protocolOptions,
-        worldItems: worldItems,
-        ingress: communication.Ingress,
-        playerLifecycle: playerLifecycle,
-        preparation: preparation,
-        outboundProjectionDependencies:
+        communication.Ingress,
+        playerLifecycle,
+        preparation,
         [
           ComponentSystemType.NetworkNpcProjection,
           ComponentSystemType.ChatNetworkProjection,
+          ComponentSystemType.PlayerInputProjection,
           ComponentSystemType.NetworkWorldProjection
-        ]));
+        ],
+        ingressGateway,
+        coordination));
+    // 发射接缝整段排在生成排空之前：三条队列都是"严格本 tick"的，生产方与排空方同 tick
+    // 才可能被取走。排空方先跑会让请求停在队列里，下一次入队时被 BeginTick 清掉——
+    // 现象是"物品使用不生成弹体"，而且队列计数看起来正常。
+    //
+    // 链路同 tick 同段：发射意图 → Emission 排空（内容 id → 定义 id、发射者 → 归属/阵营）
+    // → 通用 EntitySpawnRequest → EntitySpawnOwner 创建。只入队意图，不创建实体：
+    // 结构写由生成接缝（EntitySpawnRequest）承担。
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.ItemUseEmission,
+        new ItemUseEmissionSystem(world, entities, itemUseDefinitions),
+        reason: "Item use facts must become emission intents before the emission seam drains."));
+    registrations.Add(new EcsServerSystemRegistration(
+        ComponentSystemType.EmissionDrain,
+        new EmissionDrainSystem<EmissionDrainResult>(
+            world,
+            new EmissionSpawnProcessor(world, projectileDefinitions, entities, entities)),
+        reason: "Emission intents become generic spawn requests before the spawn seam drains."));
     registrations.AddRange(CombatSystemRegistration.Create(
         world,
         entities,
         entities,
         physicsContacts,
-        projectileHits,
-        projectileLifecycle,
-        projectileTiles,
+        entityLifecycle,
+        entitySpawnOwner,
+        tileResponse,
+        entityResponse,
+        receipt,
         attackDefinitions,
         attributeDependencyKeys: null));
-    // 投射物 AI 的计算入口只向 Movement 域提交速度请求；没有额外的 Projectile AI 状态组件。
-    // 目标获取排在 AI 之前，使"本 tick 锁定的目标"与"本 tick 算出的速度"来自同一帧。
-    // 没有默认的 Stop 意图要覆盖了：那条兜底路径已随 D5 删除，适配器是唯一的速度意图生产者。
-    // 目录是纯函数产物（同一份内容每次构造结果一致），宿主侧与生成侧各持一份即可。
-    ProjectileBehaviorCatalog projectileBehaviors = CreateProjectileBehaviorProfiles();
-    ProjectileAiSnapshotProvider projectileSnapshots = new(world, entities);
-    AiEntitySystem<ArchEntity, ProjectileMovementIntent> projectileAi = new(
-        ProjectileAiRegistration.CreateSystem(
-            projectileBehaviors,
-            projectileBehaviors.Get(
-                new AiBehaviorId("HomingProjectile"),
-                new AiBehaviorProfileId("homing.default"))));
-    registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.CombatProjectileTargetAcquisition,
-        new ProjectileTargetAcquisitionSystem(world, entities)));
-    registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.CombatProjectileAiMovement,
-        new ProjectileAiMovementSystem(world, projectileAi, projectileSnapshots, projectileBehaviors, entities),
-        reason: "Projectile AI submits this tick's velocity through the Movement owner.",
-        runtimeWrites: [MovementRuntimeAccess.MovementIntentId]));
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.WorldTick,
         worldTick));
@@ -932,7 +987,7 @@ internal static class Program
         ComponentSystemType.InventoryPickupRequest,
         new InventoryPickupRequestSystem(world, entities, inventories),
         reason: "Inventory pickup consumes the world-item facts produced earlier in Simulation.", structurallyWrites: true));
-    // 刷怪在移动求解之前跑：本 tick 创建的 NPC 从下一 tick 起由 AI 与空间求解驱动，
+    // 刷怪在移动求解之前跑：本 tick 创建的 NPC 从下一 tick 起由 NPC 行为与空间求解驱动，
     // 避免在同一个 tick 里对新实体重复计算移动。
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.EntitySpawn,
@@ -950,25 +1005,6 @@ internal static class Program
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.PlayerItemUse,
         new PlayerItemUseSystem(world, entities, itemUseDefinitions, inventories, worldItems)));
-    // 射击接缝放在 Preparation 且排在生成之前：生成队列是"本 tick 内排空"的，
-    // 生产方与排空方必须用同一个 tick 号，否则请求会落到一个永远不会被排空的 tick 上。
-    // 代价是使用事实到弹体差一 tick（Simulation 产事实、下一 tick 的 Preparation 生成），
-    // 这与"使用物品后下一 tick 存在投射物实体"的验收口径一致。
-    //
-    // 三级链路同 tick 同相位：物品使用 → Emission 队列 → 排空（解析定义/阵营）
-    // → 投射物生成队列 → 生成。任何一级跨相位都会让请求落到永远不被排空的 tick 上。
-    registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.ProjectileItemUseSpawn,
-        new ProjectileItemUseSpawnSystem(
-            world, entities, entities, itemUseDefinitions),
-        reason: "Item use facts must become emission intents before the emission seam drains.", structurallyWrites: true));
-    registrations.Add(new EcsServerSystemRegistration(
-        ComponentSystemType.CombatProjectileEmissionDrain,
-        new EmissionDrainSystem<EmissionDrainResult>(
-            world,
-            new ProjectileEmissionDrainProcessor(
-                world, projectileDefinitions, entities, entities)),
-        reason: "Emission intents are resolved into spawn requests before the spawn seam drains."));
     // 聊天：能力组件决定谁能说话，系统的广播事实交给 Projection 阶段的聊天投影。
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.ChatDomain,
@@ -1010,7 +1046,7 @@ internal static class Program
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.CooldownTick,
         cooldownTick));
-    // 必须紧邻空间求解之前：本帧由 AI 与输入适配器提交的意图要在求解读取前落地。
+    // 必须紧邻空间求解之前：本帧由 NPC 行为、输入和战斗效果提交的意图要在求解读取前落地。
     registrations.Add(new EcsServerSystemRegistration(
         ComponentSystemType.MovementIntentOwner,
         new MovementIntentOwnerSystem(world),
@@ -1177,6 +1213,53 @@ internal static class Program
     }
   }
 
+  /// <summary>
+  /// 网关路由表由准入状态机导出。未登记的消息默认丢弃，因此"哪些包能进服务器"是一份
+  /// 可读、可审计的清单，而不是散落在各适配器分支里的隐式事实。
+  /// </summary>
+  private static CommunicationIngressRouteCatalog CreateIngressRoutes(
+      IReadOnlyList<GatewayRoute> enabledRoutes)
+  {
+    ArgumentNullException.ThrowIfNull(enabledRoutes);
+    CommunicationIngressRouteCatalog routes = new();
+    foreach (GatewayRoute route in enabledRoutes)
+    {
+      routes.Register(route);
+    }
+
+    routes.Seal();
+    return routes;
+  }
+
+  /// <summary>协作路由表：只有登记过的消息会写进目标域队列，其余交给原包处理器。</summary>
+  private static ServerCoordinationRouteCatalog CreateCoordinationRoutes()
+  {
+    ServerCoordinationRouteCatalog routes = new();
+    routes.Register(GameCommunicationAdapter.TileManipulationMessageId);
+    routes.Register(GameCommunicationAdapter.PlayerControlsMessageId);
+    routes.Register(GameCommunicationAdapter.SyncEquipmentMessageId);
+    routes.Register(GameCommunicationAdapter.SyncItemMessageId);
+    routes.Register(GameCommunicationAdapter.ReleaseItemOwnershipMessageId);
+    routes.Register(GameCommunicationAdapter.SyncItemDespawnMessageId);
+    return routes;
+  }
+
+  private static ICommunicationPacketHandler CreatePacketHandler(
+      ArchWorld world,
+      IEntityRuntimeResolver entities,
+      CombatAttackCatalog attackDefinitions,
+      ItemStore worldItems,
+      TerrariaProtocolOptions protocolOptions)
+  {
+    return new TerrariaProtocolAdmissionHandler(
+        new GameCommunicationAdapter(
+            world,
+            entities,
+            attackDefinitions,
+            worldItems),
+        protocolOptions);
+  }
+
   private static CombatAttackCatalog CreateAttackDefinitions(ProjectileCatalog projectiles)
   {
     ArgumentNullException.ThrowIfNull(projectiles);
@@ -1226,7 +1309,7 @@ internal static class Program
       EcsServer server,
       WorldTickSystem worldTick,
       CommunicationHostRuntime communication,
-      ProjectileHitResolutionSystem projectileHits,
+      PhysicsContactReceiptSystem receipt,
       CancellationToken cancellationToken)
   {
     long period = ServerTickPacing.PeriodTimestamp;
@@ -1274,14 +1357,6 @@ internal static class Program
               $"overdueRatio={timeliness.OverdueRatio * 100:F2}% " +
               $"maxLatencyMs={timeliness.MaxLatencyMilliseconds:F2} tick={tick}");
         }
-
-        // 预检是经济性优化，不是保证：它在 Simulation 跑、裁决在 Commit 跑，跨 tick 边界允许
-        // 「预检放行、裁决拒绝」。这个差额必须可观测——持续增长说明预检读的是过期状态，
-        // 长期为 0 说明预检没生效或被人删了。与出站批度量同一节流口径（每秒一条）。
-        ServerLog.Info(
-            "ecs.projectile.precheck",
-            $"admittedAuthorityRejected={projectileHits.PrecheckAdmittedAuthorityRejected} " +
-            $"tick={tick}");
 
         lastTimelinessLog = now;
       }

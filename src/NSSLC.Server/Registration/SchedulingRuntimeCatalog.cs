@@ -8,6 +8,7 @@ using Terraria.Network;
 using Terraria.Unshared.Chat;
 using Terraria.Unshared.EntitySpawn;
 using Terraria.Unshared.World;
+using Terraria.Share.Ai;
 using Terraria.Share.Attributes;
 using Terraria.Share.Combat;
 using Terraria.Share.Emission;
@@ -57,15 +58,26 @@ internal static class SchedulingRuntimeCatalog
       (typeof(PlayerInputRequestQueueComponent), nameof(PlayerInputRequestQueueComponent), ComponentStorageKind.RequestValue, new("player")),
       (typeof(PlayerItemUseFactQueueComponent), nameof(PlayerItemUseFactQueueComponent), ComponentStorageKind.ResultValue, new("player")),
       (typeof(PlayerItemUseRequestQueueComponent), nameof(PlayerItemUseRequestQueueComponent), ComponentStorageKind.RequestValue, new("player")),
-      (typeof(ProjectileSpawnQueueComponent), nameof(ProjectileSpawnQueueComponent), ComponentStorageKind.RequestValue, new("projectile")),
-      (typeof(ProjectileTargetComponent), nameof(ProjectileTargetComponent), ComponentStorageKind.EntityValue, new("projectile")),
-      (typeof(ProjectileTerminationQueueComponent), nameof(ProjectileTerminationQueueComponent), ComponentStorageKind.RequestValue, new("projectile")),
+      (typeof(EntitySpawnQueueComponent), nameof(EntitySpawnQueueComponent), ComponentStorageKind.RequestValue, new("entity-spawn")),
+      (typeof(EntityTerminationQueueComponent), nameof(EntityTerminationQueueComponent), ComponentStorageKind.RequestValue, new("entity")),
+      (typeof(LifetimeStateComponent), nameof(LifetimeStateComponent), ComponentStorageKind.EntityValue, new("entity")),
+      (typeof(EntityLifecycleStateComponent), nameof(EntityLifecycleStateComponent), ComponentStorageKind.EntityValue, new("entity")),
+      (typeof(InteractionBudgetComponent), nameof(InteractionBudgetComponent), ComponentStorageKind.EntityValue, new("physics")),
       (typeof(TileContactQueueComponent), nameof(TileContactQueueComponent), ComponentStorageKind.ResultValue, new("physics")),
       (typeof(VelocityComponent), nameof(VelocityComponent), ComponentStorageKind.EntityValue, new("movement")),
       (typeof(WorldInteractionRequestComponent), nameof(WorldInteractionRequestComponent), ComponentStorageKind.RequestValue, new("world")),
       (typeof(WorldInteractionResultComponent), nameof(WorldInteractionResultComponent), ComponentStorageKind.ResultValue, new("world")),
       (typeof(WorldTileEntityRequestQueueComponent), nameof(WorldTileEntityRequestQueueComponent), ComponentStorageKind.RequestValue, new("world")),
       (typeof(WorldTileEntityResultQueueComponent), nameof(WorldTileEntityResultQueueComponent), ComponentStorageKind.ResultValue, new("world")),
+      // 2026-12-01 入站网关批次：新增键只能追加。目录编号是调度运行时的组件身份，
+      // 插到中间会把 MovementRuntimeAccess 之类按编号钉住的端口整体挤偏。
+      (typeof(CommunicationIngressCandidateBufferComponent), nameof(CommunicationIngressCandidateBufferComponent), ComponentStorageKind.RequestValue, new("communication")),
+      (typeof(ItemInputRequestQueueComponent), nameof(ItemInputRequestQueueComponent), ComponentStorageKind.RequestValue, new("item")),
+      (typeof(PlayerInputCommitFactQueueComponent), nameof(PlayerInputCommitFactQueueComponent), ComponentStorageKind.ResultValue, new("player")),
+      (typeof(WorldInputRequestQueueComponent), nameof(WorldInputRequestQueueComponent), ComponentStorageKind.RequestValue, new("world")),
+      (typeof(WorldDropFactQueueComponent), nameof(WorldDropFactQueueComponent), ComponentStorageKind.ResultValue, new("world")),
+      (typeof(AiBehaviorSelectionComponent), nameof(AiBehaviorSelectionComponent),
+          ComponentStorageKind.EntityValue, new("npc-ai")),
   ];
 
   internal static ComponentCatalog CreateComponentCatalog()
@@ -84,7 +96,18 @@ internal static class SchedulingRuntimeCatalog
           RuntimeAccessCapability.ReadWrite);
     }
 
-    // MovementAccess uses the same stable component identity as the production graph.
+    // MovementRuntimeAccess 是按编号钉住的端口（MovementIntentId = 18）。目录只能追加，
+    // 一旦有人在中间插入条目，编号整体前移，运行期会报"节点没有 RuntimeWrite 声明"。
+    // 这条断言把契约放在启动时，而不是留到第一个 tick。
+    if (IdOf(catalog, typeof(MovementIntent)) != Terraria.Share.Movement.MovementRuntimeAccess.MovementIntentId)
+    {
+      throw new InvalidOperationException(
+          $"The production component catalog gives MovementIntent id " +
+          $"{IdOf(catalog, typeof(MovementIntent)).Value}, but MovementRuntimeAccess pins " +
+          $"{Terraria.Share.Movement.MovementRuntimeAccess.MovementIntentId.Value}. " +
+          "Component ids are append-only: add new entries at the end of the catalog.");
+    }
+
     catalog.Seal();
     return catalog;
   }
@@ -179,4 +202,3 @@ internal static class SchedulingRuntimeCatalog
         runtimeWrites);
   }
 }
-

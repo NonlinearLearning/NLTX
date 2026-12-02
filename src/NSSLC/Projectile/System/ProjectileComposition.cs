@@ -13,8 +13,7 @@ namespace Terraria.Unshared.Projectiles;
 /// 新增一个内容族只需要写一个新 section，不需要动这里——连续三处（codec 字面量、装配函数、
 /// 定义构造函数）排队改的时代到此结束。
 /// <para>
-/// 两遍的理由见 <see cref="IProjectileSection" />：追踪族的转向率会进入运动能力组件，
-/// 单遍折叠会让结果取决于 section 顺序。
+/// 两遍折叠先收集内容声明，再构造组件，保证 section 顺序不承担运行时语义。
 /// </para>
 /// </remarks>
 internal static class ProjectileComposition
@@ -30,10 +29,20 @@ internal static class ProjectileComposition
       typeof(GravityStateComponent),
       typeof(TileCollisionCapabilityComponent),
       typeof(SubstepCapabilityComponent),
-      typeof(MovementIntent),
+      // 空间协调器无条件读取液体交互能力：缺它时整个实体被跳过，弹体同样"永远不动"。
+      // 因此这是无条件前置项，而不是"启用液体才要"的附加项。
+      typeof(LiquidInteractionCapabilityComponent),
   ];
 
-  public static EntityDefinition Create(ProjectileRecipe recipe)
+  public static EntityDefinition Create(ProjectileRecipe recipe) =>
+      Create(recipe, binding: null);
+
+  /// <summary>折叠配方，并让已校验的子图绑定核对折叠结果。</summary>
+  /// <remarks>
+  /// 绑定只做核对：它说明这份配方应当产出哪些组件，不决定工厂怎么写。核对失败说明内容声明
+  /// 与它声明的子图边界脱节，属于装配接线错误，因此抛异常而不是返回拒绝值。
+  /// </remarks>
+  public static EntityDefinition Create(ProjectileRecipe recipe, ProjectileRecipeBinding? binding)
   {
     ArgumentNullException.ThrowIfNull(recipe);
 
@@ -56,6 +65,7 @@ internal static class ProjectileComposition
 
     EntityDefinition definition = builder.Build();
     EnsureSpatialPrerequisites(recipe.Id, definition, parameters);
+    binding?.EnsureSatisfied(recipe.Id, definition);
     return definition;
   }
 
@@ -70,19 +80,17 @@ internal static class ProjectileComposition
   {
     builder
         .Add(() => GroundingComponent.Airborne)
-        // acceleration 来自参数块而不是硬编码 0：追踪族的转向率是唯一的跨族读数。
         // maximumSpeed 取 0 表示不钳制（SpatialSimulationSystem 只在 >0 时生效）。
         .Add(() => new MovementCapabilityComponent(
             enabled: true,
             maximumSpeed: 0f,
-            acceleration: parameters.MovementAcceleration,
+            acceleration: 0f,
             canJump: false,
             jumpSpeed: 0f,
             mode: parameters.MovementMode))
         .Add(() => new TileCollisionCapabilityComponent(
             Enabled: parameters.TileCollisionEnabled))
-        .Add(() => new SubstepCapabilityComponent(parameters.SubstepCount))
-        .Add(() => MovementIntent.Stop(tick: 0));
+        .Add(() => new SubstepCapabilityComponent(parameters.SubstepCount));
   }
 
   /// <summary>把所有静默前置条件变成带内容 id 与缺失类型名的异常。</summary>
@@ -103,7 +111,7 @@ internal static class ProjectileComposition
     if (parameters.LiquidEnabled)
     {
       // 启用液体却缺 contact 组件时，液体策略是一个没人读的开关，等于内容声明被静默忽略。
-      RequireMissing<LiquidInteractionCapabilityComponent>(definition, missing);
+      // 交互能力本身已在前置组里无条件校验，这里只补启用态才需要的接触状态件。
       RequireMissing<LiquidContactComponent>(definition, missing);
     }
 

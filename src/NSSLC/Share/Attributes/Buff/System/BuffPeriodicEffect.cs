@@ -7,7 +7,7 @@ public readonly record struct BuffPeriodicEffect
 {
   public BuffPeriodicEffect(BuffBehaviorKind kind, int periodTicks, int magnitude)
   {
-    if (kind is not (BuffBehaviorKind.DamageOverTime or BuffBehaviorKind.PeriodicHeal))
+    if (!BuffBehaviorKinds.IsPeriodic(kind))
     {
       throw new ArgumentException("Only periodic damage or healing can use this definition.", nameof(kind));
     }

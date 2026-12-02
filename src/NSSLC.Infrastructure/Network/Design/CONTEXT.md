@@ -46,3 +46,33 @@ _避免_：原始客户端帧自动广播。
 
 **区域订阅（Section Interest）**：游戏参与者被允许接收的世界区段及其同步资格。
 _避免_：仅由网关根据距离自行决定的游戏可见性。
+
+**通信入站网关（Communication Ingress Gateway）**：NLTX 内接受网络模块已经解码并独立拥有的对象，
+集中执行对象路由、通用网络准入、输入时间片预算和服务器协作 API 交接的边界。它不接收 socket 字节、
+不执行 wire 解码、不直接写 ECS 权威状态，也不负责出站发送。
+_避免_：把传输适配器、网络 codec、ECS 会话组件或某个领域 handler 单独称为网关。
+
+**网络解码对象（Network Decoded Message）**：网络模块完成长度、帧边界和 wire body 解码后交给网关 API 的独立拥有对象；
+它不是已获准执行的服务器命令，也不携带由网关或服务器协作系统确认的权威 actor/领域更新。
+
+**原始入站帧（Inbound Raw Frame）**：网络模块内部的完整帧载体；可以在网络模块和通信适配器之间使用，
+不属于网关 API 的稳定输入。
+
+**已验证入站命令（Validated Inbound Command）**：原始帧经过封存路由、结构、阶段、身份、权限和值域检查后，
+生成的不可变领域输入；它携带校验时的 epoch、actor、world scope、generation/revision 快照，提交时仍需由领域 owner 二次检查。
+
+**服务器协作输入（Server Coordination Input）**：网关接受网络解码对象后，交给服务器协作系统的不可变对象封套；
+服务器协作系统据此定义领域请求和权威状态更新，网关不直接生成这些请求。
+
+**权威转发计划（Authoritative Forwarding Plan）**：服务器协作系统在领域 owner 成功提交后产生的、描述权威对象及目标受众的输出计划；
+它不是入站原始包的透明副本，也不等同于已经完成 socket 发送。
+
+**转发受众（Forwarding Audience）**：`Broadcast` 路由携带的、由服务器协作系统根据参与资格、来源排除策略、区域订阅或明确目标解析出的接收者数据；
+网络模块不根据客户端字段自行选择受众。顶层路由只区分 `SingleTarget` 和 `Broadcast`。
+
+**输入时间片（Ingress Slice）**：绑定 `EcsServerTickContext.Tick` 的有界准备窗口；它使用 cutoff、帧/字节/工作量和每会话量子限制入站处理，
+不创建第二个模拟时钟。
+
+**延期（Deferred Ingress）**：合法消息因当前输入时间片没有预算而进入后续窗口的有界状态；必须携带 deadline、延期次数和阻塞原因，不能形成无界 backlog。
+
+**丢弃（Dropped Ingress）**：完整帧或已验证命令已被消费且不再执行的结果；必须带稳定原因码，不能与半帧丢字节或 owner 结果未知混为一谈。

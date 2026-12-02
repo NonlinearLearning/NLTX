@@ -6,12 +6,12 @@ namespace Terraria.Share.Emission;
 
 /// <summary>Tick 级发射意图队列，由投射物域的排空系统每 tick 消费一次。</summary>
 /// <remarks>
-/// 与 <c>ProjectileSpawnQueueComponent</c> 同形：队列挂在专职的世界级实体上（单例），
+/// 与 <c>EntitySpawnQueueComponent</c> 同形：队列挂在专职的世界级实体上（单例），
 /// 生产方只入队，排空方每 tick 排空一次，生成不发生在任何查询回调里。
 /// <para>
 /// <b>严格同 tick</b>：<see cref="Drain"/> 只返回本 tick 入队的请求，跨 tick 未排空的直接丢弃。
-/// 这不是可调参数——请求由排空方转成生成请求后进入投射物域自己的队列，而后者本身就按 tick
-/// 号排空；两级队列若采用不同语义，「滞留一次」会在第二级被静默吞掉。
+/// 这不是可调参数——请求由排空方转成通用生成请求后进入 <c>EntitySpawnQueueComponent</c>，
+/// 而后者本身就按 tick 号排空；两级队列若采用不同语义，「滞留一次」会在第二级被静默吞掉。
 /// </para>
 /// <para>
 /// 后果是硬约束：任何发射者必须与排空方处于<b>同一相位</b>（Preparation）。图格与电路在

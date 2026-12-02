@@ -1,16 +1,15 @@
 using System;
 using System.Numerics;
 using NSSLC.Infrastructure.Lvcs;
-using Terraria.Share.Ai;
 using Terraria.Share.Combat;
 using Terraria.Unshared.Projectiles;
 
 namespace NSSLC.Server.Content.Projectile;
 
-/// <summary>平铺族：行为选择、推进次数、寿命、碰撞体与尺寸、攻击与伤害。</summary>
+/// <summary>平铺族：推进次数、寿命、初始速度、碰撞体与尺寸、攻击与伤害。</summary>
 /// <remarks>
 /// 这一族没有可选开关：缺了它内容就没有身份，因此总能读出一个 section。
-/// 取整尺寸不在这里算——那是 section 构造函数的职责（单点派生）。
+/// 碰撞尺寸按内容原始值透传，不在 reader 或 section 里做取整派生。
 /// </remarks>
 internal sealed class ProjectileBasicsReader : IProjectileSectionReader
 {
@@ -22,18 +21,6 @@ internal sealed class ProjectileBasicsReader : IProjectileSectionReader
       string location,
       LvcsDiagnosticSink diagnostics)
   {
-    if (string.IsNullOrWhiteSpace(prototype.BehaviorId))
-    {
-      return Fail(diagnostics, familyId, prototype, "BehaviorId",
-          "Entry declares no behavior id.", location);
-    }
-
-    if (string.IsNullOrWhiteSpace(prototype.ProfileId))
-    {
-      return Fail(diagnostics, familyId, prototype, "ProfileId",
-          "Entry declares no behavior profile id.", location);
-    }
-
     if (prototype.ExtraUpdates < 0 ||
         prototype.ExtraUpdates > ProjectileBasicsSection.MaximumExtraUpdates)
     {
@@ -93,13 +80,11 @@ internal sealed class ProjectileBasicsReader : IProjectileSectionReader
           "Unknown damage type '" + prototype.DamageType + "'.", nameof(prototype));
     }
 
-    // 省略 initialVelocity 时为零速：生成后完全由 AI 决定运动的弹体不需要它。
+    // 省略 initialVelocity 时为零速；内容没有速度就不会产生位移。
     Vector2 initialVelocity = prototype.InitialVelocity is ProjectileInitialVelocityPrototype v
         ? new Vector2(v.X, v.Y)
         : Vector2.Zero;
     return new ProjectileBasicsSection(
-        new AiBehaviorId(prototype.BehaviorId),
-        new AiBehaviorProfileId(prototype.ProfileId),
         prototype.ExtraUpdates,
         prototype.LifetimeTicks,
         prototype.TileCollide,

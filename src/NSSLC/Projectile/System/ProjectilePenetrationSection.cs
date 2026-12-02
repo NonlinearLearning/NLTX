@@ -1,5 +1,6 @@
 using System;
 using Terraria.Share.Entities;
+using Terraria.Share.Physics;
 
 namespace Terraria.Unshared.Projectiles;
 
@@ -55,7 +56,8 @@ public sealed class ProjectilePenetrationSection : IProjectileSection
       ProjectileCompositionParameters parameters,
       EntityBuilder builder)
   {
-    builder.Add(() => ProjectilePenetrationStateComponent.FromLimit(
+    // 预算是共享的物理交互能力：内容声明的上限在生成时快照成初始额度。
+    builder.Add(() => InteractionBudgetComponent.FromLimit(
         _maximumHits,
         _suppressesDamage));
   }

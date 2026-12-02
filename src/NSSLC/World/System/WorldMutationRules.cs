@@ -5,7 +5,8 @@ namespace Terraria.Unshared.World;
 /// </summary>
 /// <remarks>
 /// <see cref="WorldRuntime" /> owns the pending dictionary; whether a change is worth recording,
-/// cancels an earlier entry or merges into it is decided here.
+/// cancels an earlier entry or merges into it is decided here. 规则只看地块前后值：一条变更
+/// 是"这一格从哪来到哪去"，不带任何操作副产品。
 /// </remarks>
 public static class WorldMutationRules
 {
@@ -25,22 +26,14 @@ public static class WorldMutationRules
   public static WorldMutation Create(
       WorldTileCoordinate coordinate,
       WorldTileState previous,
-      WorldTileState current,
-      int dropItemType)
+      WorldTileState current)
   {
-    return new WorldMutation(coordinate, previous, current, dropItemType);
+    return new WorldMutation(coordinate, previous, current);
   }
 
-  /// <summary>Folds a later change into an existing entry, keeping the first known drop.</summary>
-  public static WorldMutation Merge(
-      WorldMutation existing,
-      WorldTileState current,
-      int dropItemType)
+  /// <summary>Folds a later change into an existing entry, keeping the first known previous state.</summary>
+  public static WorldMutation Merge(WorldMutation existing, WorldTileState current)
   {
-    return existing with
-    {
-      Current = current,
-      DropItemType = existing.DropItemType > 0 ? existing.DropItemType : dropItemType
-    };
+    return existing with { Current = current };
   }
 }

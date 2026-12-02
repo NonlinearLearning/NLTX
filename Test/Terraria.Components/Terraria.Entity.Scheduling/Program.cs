@@ -371,7 +371,7 @@ using (ArchWorld world = ArchWorld.Create())
 {
   EcsCoordinationRuleSet rules = EcsCoordinationRuleSet.FromRules(
       EcsCoordinationRule.Before(
-          ComponentSystemType.CombatProjectileSpawn,
+          ComponentSystemType.EntitySpawnRequest,
           ComponentSystemType.SpatialSimulation),
       EcsCoordinationRule.RequiresReason(ComponentSystemType.SpatialSimulation));
   EcsServer governed = EcsServer.Create(
@@ -383,16 +383,16 @@ using (ArchWorld world = ArchWorld.Create())
               new NoopSystem(world),
               reason: "Spatial simulation reads the spawn result of the same tick."),
           new EcsServerSystemRegistration(
-              ComponentSystemType.CombatProjectileSpawn,
+              ComponentSystemType.EntitySpawnRequest,
               new NoopSystem(world),
               reason: "Spawn requests are recorded before simulation.")
       ],
-      Plan(1, [ComponentSystemType.CombatProjectileSpawn, ComponentSystemType.SpatialSimulation]),
+      Plan(1, [ComponentSystemType.EntitySpawnRequest, ComponentSystemType.SpatialSimulation]),
       rules);
   string governedOrder = string.Join(">", governed.OrderedRegistrationKeys);
   Check(
       "coordination-rules-accept-compliant-schedule",
-      governedOrder == "CombatProjectileSpawn>SpatialSimulation" &&
+      governedOrder == "EntitySpawnRequest>SpatialSimulation" &&
       governed.CoordinationRules.Count == 2,
       $"order={governedOrder} rules={governed.CoordinationRules.Count}");
 }

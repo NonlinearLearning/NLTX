@@ -139,9 +139,12 @@ Physics/
 `*System.cs` 的目录不建这四类目录，保持扁平（§2.2），其文件继续按领域语义留在原位。
 
 语义子域（`Physics/Movement`、`Attributes/Buff` 等）视为独立领域，按同一规则再分；
-父领域根只放父领域自己的 `*System.cs`。第三方移植目录（`AI/Goap`、`AI/Htn`）和示例
-目录（`AI/Examples`）保留来源结构，不按本节拆分，必须在目录 README 或 `SOURCES.md`
-标注来源。
+父领域根只放父领域自己的 `*System.cs`。第三方移植目录（`AI/BasicFramework/Goap`、
+`AI/BasicFramework/Htn`）和示例目录（`AI/AIBehavior/Examples`）沿用来源目录布局，
+作为四类职责目录规则的例外，必须在目录 README 或 `SOURCES.md` 标注来源。
+
+所有实体的 AI 行为统一归属 `src/NSSLC/Share/AI/AIBehavior/`。行为声明、目标选择和由行为决定的
+移动规则随实现放置。NPC 等实体的定义通过既有组件绑定行为，物理和战斗系统各自提交领域结果。
 
 禁止在领域内再用 `Model`、`Data`、`Helper`、`Utility`、`Misc` 等无语义收容目录分层；
 `Contract`、`Solver`、`Content` 这类职责词不是本约束的目录名，历史内容按上表归位。

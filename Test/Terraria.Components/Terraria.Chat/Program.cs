@@ -214,14 +214,29 @@ IReadOnlyList<ChatBroadcast> RunCommand(EntityRuntimeHandle sender, ChatClientCo
 IReadOnlyList<ChatBroadcast> say = Run(speakerHandle, "hello there");
 Check(
     "say-broadcasts-public-line",
-    say.Count == 1 && say[0].Channel == ChatChannel.Say && say[0].OnlyFor is null &&
-        say[0].AuthorName == "Alice" && say[0].Text == "hello there" &&
-        say[0].DisplayText == "Alice: hello there",
-    $"count={say.Count} text={Describe(say.Count > 0 ? say[0].DisplayText : "-")}");
+    say.Count == 1 && say[0].Message.Channel == ChatChannel.Say && say[0].OnlyFor is null &&
+        say[0].Message.AuthorName == "Alice" && say[0].Message.Text == "hello there" &&
+        say[0].Message.DisplayText == "Alice: hello there",
+    $"count={say.Count} text={Describe(say.Count > 0 ? say[0].Message.DisplayText : "-")}");
 Check(
     "say-records-history",
     store.Count == 1 && store.Snapshot()[0].Text == "hello there",
     $"count={store.Count}");
+// 历史与广播携带同一条消息值：作者、正文、作者字节和 tick 不再各存一份。
+Check(
+    "a-public-line-records-the-same-message-value-it-broadcasts",
+    store.Count == 1 && say.Count == 1 &&
+        store.Snapshot()[0] == say[0].Message &&
+        say[0].Message.AuthorId == ChatNetTextFrame.ServerAuthorId &&
+        say[0].Message.AuthorName == "Alice",
+    $"equal={(store.Count == 1 && say.Count == 1 && store.Snapshot()[0] == say[0].Message)}");
+// 显示格式只有一份：作者名只出现一次，不会叠成"Alice: Alice: ..."。
+Check(
+    "the-display-text-mentions-the-author-exactly-once",
+    say.Count == 1 &&
+        say[0].Message.DisplayText == "Alice: hello there" &&
+        say[0].Message.DisplayText.Split("Alice").Length - 1 == 1,
+    $"text={Describe(say.Count > 0 ? say[0].Message.DisplayText : "-")}");
 
 IReadOnlyList<ChatBroadcast> withoutCapability = Run(silentHandle, "am I allowed");
 Check(
@@ -232,10 +247,10 @@ Check(
 IReadOnlyList<ChatBroadcast> help = Run(speakerHandle, "/help");
 Check(
     "help-replies-privately",
-    help.Count == 1 && help[0].Channel == ChatChannel.Private &&
+    help.Count == 1 && help[0].Message.Channel == ChatChannel.Private &&
         help[0].OnlyFor == speakerHandle &&
-        help[0].Text.StartsWith("Commands: ", StringComparison.Ordinal),
-    $"text={Describe(help.Count > 0 ? help[0].Text : "-")}");
+        help[0].Message.Text.StartsWith("Commands: ", StringComparison.Ordinal),
+    $"text={Describe(help.Count > 0 ? help[0].Message.Text : "-")}");
 Check(
     "private-reply-not-recorded",
     store.Count == 1,
@@ -245,77 +260,77 @@ IReadOnlyList<ChatBroadcast> unknown = Run(speakerHandle, "/nope");
 Check(
     "unknown-command-replies-privately",
     unknown.Count == 1 && unknown[0].OnlyFor == speakerHandle &&
-        unknown[0].Text == "Unknown command: /nope",
-    $"text={Describe(unknown.Count > 0 ? unknown[0].Text : "-")}");
+        unknown[0].Message.Text == "Unknown command: /nope",
+    $"text={Describe(unknown.Count > 0 ? unknown[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> denied = Run(speakerHandle, "/admin");
 Check(
     "operator-command-rejects-non-operator",
     denied.Count == 1 && denied[0].OnlyFor == speakerHandle &&
-        denied[0].Text == "/admin requires an operator",
-    $"text={Describe(denied.Count > 0 ? denied[0].Text : "-")}");
+        denied[0].Message.Text == "/admin requires an operator",
+    $"text={Describe(denied.Count > 0 ? denied[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> allowed = Run(operatorHandle, "/admin");
 Check(
     "operator-command-accepted-for-operator",
     allowed.Count == 1 && allowed[0].OnlyFor == operatorHandle &&
-        allowed[0].Text.Contains("no server handler", StringComparison.Ordinal),
-    $"text={Describe(allowed.Count > 0 ? allowed[0].Text : "-")}");
+        allowed[0].Message.Text.Contains("no server handler", StringComparison.Ordinal),
+    $"text={Describe(allowed.Count > 0 ? allowed[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> roll = Run(speakerHandle, "/roll");
 Check(
     "roll-announces-deterministic-number",
-    roll.Count == 1 && roll[0].Channel == ChatChannel.Announce &&
-        roll[0].Text == $"rolled a {ChatCommandRules.Roll(lastTick, speaker.Id)}",
-    $"text={Describe(roll.Count > 0 ? roll[0].Text : "-")}");
+    roll.Count == 1 && roll[0].Message.Channel == ChatChannel.Announce &&
+        roll[0].Message.Text == $"rolled a {ChatCommandRules.Roll(lastTick, speaker.Id)}",
+    $"text={Describe(roll.Count > 0 ? roll[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> playing = Run(speakerHandle, "/playing");
 Check(
     "playing-counts-bound-sessions",
-    playing.Count == 1 && playing[0].Text == "Players online: 0",
-    $"text={Describe(playing.Count > 0 ? playing[0].Text : "-")}");
+    playing.Count == 1 && playing[0].Message.Text == "Players online: 0",
+    $"text={Describe(playing.Count > 0 ? playing[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> emptySay = Run(speakerHandle, "/say");
 Check(
     "say-without-arguments-replies-usage",
     emptySay.Count == 1 && emptySay[0].OnlyFor == speakerHandle &&
-        emptySay[0].Text == "Usage: /say <message>",
-    $"text={Describe(emptySay.Count > 0 ? emptySay[0].Text : "-")}");
+        emptySay[0].Message.Text == "Usage: /say <message>",
+    $"text={Describe(emptySay.Count > 0 ? emptySay[0].Message.Text : "-")}");
 
 // 队伍频道未建模：请求必须被私有回绝，不能悄悄广播成公开行。
 IReadOnlyList<ChatBroadcast> party = RunCommand(
     speakerHandle, ChatClientCommand.Party, "team up");
 Check(
     "party-channel-refused-privately",
-    party.Count == 1 && party[0].Channel == ChatChannel.Private &&
+    party.Count == 1 && party[0].Message.Channel == ChatChannel.Private &&
         party[0].OnlyFor == speakerHandle &&
-        party[0].Text == "Party chat is not available on this server.",
-    $"count={party.Count} text={Describe(party.Count > 0 ? party[0].Text : "-")}");
+        party[0].Message.Text == "Party chat is not available on this server.",
+    $"count={party.Count} text={Describe(party.Count > 0 ? party[0].Message.Text : "-")}");
 
 // 客户端 /playing 与 /roll 以命令名到达，文本为空；服务端必须重建命令行后执行。
 IReadOnlyList<ChatBroadcast> clientPlaying = RunCommand(
     speakerHandle, ChatClientCommand.Playing, string.Empty);
 Check(
     "client-playing-command-reaches-command-table",
-    clientPlaying.Count == 1 && clientPlaying[0].Channel == ChatChannel.Private &&
-        clientPlaying[0].Text == "Players online: 0",
-    $"text={Describe(clientPlaying.Count > 0 ? clientPlaying[0].Text : "-")}");
+    clientPlaying.Count == 1 && clientPlaying[0].Message.Channel == ChatChannel.Private &&
+        clientPlaying[0].Message.Text == "Players online: 0",
+    $"text={Describe(clientPlaying.Count > 0 ? clientPlaying[0].Message.Text : "-")}");
 
 IReadOnlyList<ChatBroadcast> clientRoll = RunCommand(
     speakerHandle, ChatClientCommand.Roll, string.Empty);
 Check(
     "client-roll-command-announces",
-    clientRoll.Count == 1 && clientRoll[0].Channel == ChatChannel.Announce,
-    $"channel={(clientRoll.Count > 0 ? clientRoll[0].Channel.ToString() : "-")}");
+    clientRoll.Count == 1 && clientRoll[0].Message.Channel == ChatChannel.Announce,
+    $"channel={(clientRoll.Count > 0 ? clientRoll[0].Message.Channel.ToString() : "-")}");
 
 // 超长文本：私有回绝，不进历史。
 IReadOnlyList<ChatBroadcast> tooLong = RunCommand(
     speakerHandle, ChatClientCommand.Say, new string('x', ChatTextRules.MaximumLength + 1));
 Check(
     "overlong-text-is-refused-privately",
-    tooLong.Count == 1 && tooLong[0].Channel == ChatChannel.Private &&
-        tooLong[0].Text == ChatTextRules.FormatTooLong(),
-    $"text={Describe(tooLong.Count > 0 ? tooLong[0].Text : "-")}");
+    tooLong.Count == 1 && tooLong[0].Message.Channel == ChatChannel.Private &&
+        tooLong[0].Message.Text == ChatTextRules.FormatTooLong(),
+    $"text={Describe(tooLong.Count > 0 ? tooLong[0].Message.Text : "-")}");
 
 // 速率限制：窗口内第 MaximumLinesPerWindow+1 条起被回绝。
 ChatRateLimiter limiterProbe = new();

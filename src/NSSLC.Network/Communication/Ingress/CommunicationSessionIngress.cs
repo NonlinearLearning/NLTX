@@ -103,6 +103,19 @@ public sealed class CommunicationSessionIngress : IDisposable
             closed.Reason));
   }
 
+  /// <summary>
+  /// Freezes this tick's upper bound under the same lock the producers use. Events with a larger
+  /// sequence belong to the next tick; reading it without the lock would let the bound move while
+  /// the consumer drains.
+  /// </summary>
+  public long CutoffIngressSequence()
+  {
+    lock (_gate)
+    {
+      return _nextIngressSequence;
+    }
+  }
+
   public bool TryDequeue(out CommunicationIngressEvent? ingressEvent)
   {
     lock (_gate)

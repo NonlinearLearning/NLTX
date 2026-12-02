@@ -89,7 +89,7 @@ public static class NpcEntityDefinition
         .Add(() => MovementIntent.Stop(tick: 0))
         .Add(() => new NpcBehaviorStateComponent())
         .WithAi<GuideAiBehavior>()
-        .Add(() => new AiBehaviorSelectionComponent("Guide", "guide.default"))
+        .Add(() => new AiBehaviorSelectionComponent(GuideAiBehavior.BehaviorId, "guide.default"))
         .Build();
   }
 
@@ -139,7 +139,7 @@ public static class NpcEntityDefinition
         .Add(() => MovementIntent.Stop(tick: 0))
         .Add(() => new NpcBehaviorStateComponent())
         .WithAi<SlimeAiBehavior>()
-        .Add(() => new AiBehaviorSelectionComponent("Slime", "slime.default"))
+        .Add(() => new AiBehaviorSelectionComponent(SlimeAiBehavior.BehaviorId, "slime.default"))
         .Build();
   }
 

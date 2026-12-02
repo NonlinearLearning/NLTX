@@ -19,12 +19,6 @@ internal sealed class ProjectilePrototype
   [JsonPropertyName("type")]
   public string Type { get; set; } = string.Empty;
 
-  [JsonPropertyName("behaviorId")]
-  public string BehaviorId { get; set; } = string.Empty;
-
-  [JsonPropertyName("profileId")]
-  public string ProfileId { get; set; } = string.Empty;
-
   [JsonPropertyName("extraUpdates")]
   public int ExtraUpdates { get; set; }
 
@@ -35,11 +29,11 @@ internal sealed class ProjectilePrototype
   public ProjectileColliderPrototype? Collider { get; set; }
 
   /// <summary>
-  /// 出厂速度：生成时写入的初始运动，之后由 AI 行为接管。
+  /// 出厂速度：生成时写入的初始运动，之后由共享 Spatial 管线推进。
   /// </summary>
   /// <remarks>
   /// 速度属于内容而不是发射意图——发射方只说"在哪、射什么"。
-  /// 省略时为零速，适用于生成后完全由 AI 决定运动的弹体。
+  /// 省略时为零速。
   /// </remarks>
   [JsonPropertyName("initialVelocity")]
   public ProjectileInitialVelocityPrototype? InitialVelocity { get; set; }
@@ -62,9 +56,6 @@ internal sealed class ProjectilePrototype
   [JsonPropertyName("bounce")]
   public ProjectileBouncePrototype? Bounce { get; set; }
 
-  [JsonPropertyName("homing")]
-  public ProjectileHomingPrototype? Homing { get; set; }
-
   [JsonPropertyName("attackId")]
   public string AttackId { get; set; } = string.Empty;
 
@@ -74,7 +65,6 @@ internal sealed class ProjectilePrototype
   [JsonPropertyName("baseDamage")]
   public int BaseDamage { get; set; }
 }
-
 /// <summary>Collision bounds of one projectile entry, in world units.</summary>
 internal sealed class ProjectileColliderPrototype
 {
@@ -83,8 +73,7 @@ internal sealed class ProjectileColliderPrototype
 
   [JsonPropertyName("height")]
   public float Height { get; set; }
-}
-
+ }
 /// <summary>出厂速度 of one projectile entry, in world units per tick.</summary>
 internal sealed class ProjectileInitialVelocityPrototype
 {
@@ -154,14 +143,4 @@ internal sealed class ProjectileBouncePrototype
 
   [JsonPropertyName("consumeOrder")]
   public string ConsumeOrder { get; set; } = string.Empty;
-}
-
-/// <summary>Homing parameters of one projectile entry.</summary>
-internal sealed class ProjectileHomingPrototype
-{
-  [JsonPropertyName("turnRate")]
-  public float TurnRate { get; set; }
-
-  [JsonPropertyName("range")]
-  public float Range { get; set; }
 }

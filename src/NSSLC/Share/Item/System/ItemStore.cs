@@ -155,6 +155,11 @@ public sealed class ItemStore : IItemProjectionSource, IItemQuery
     }
   }
 
+  /// <summary>Full read of every pending change, container-resident records included.</summary>
+  /// <remarks>
+  /// 诊断与验证用：这里不筛世界槽。网络投影走 <see cref="DrainWorldMutations"/>，因为容器
+  /// 记录没有世界槽号，发出去只会在别人的客户端里变成一条槽号 -1 的世界物品。
+  /// </remarks>
   public IReadOnlyList<ItemMutation> DrainMutations()
   {
     lock (_gate)
@@ -167,6 +172,43 @@ public sealed class ItemStore : IItemProjectionSource, IItemQuery
       ItemMutation[] result = _pending.ToArray();
       _pending.Clear();
       return result;
+    }
+  }
+
+  /// <summary>
+  /// Takes the pending batch once and returns only the changes made on real world slots.
+  /// </summary>
+  /// <remarks>
+  /// <para>
+  /// 筛选发生在这里，也就是展开会话之前：同一批里容器态的 Transfer 与容器槽记录被丢掉，
+  /// 真实世界槽上的 Spawn/Update/Ownership/Retire 按提交顺序原样返回。
+  /// </para>
+  /// <para>
+  /// 容器记录本身不受影响——它们仍在 <see cref="_containerSlots"/> 里按地址可查，
+  /// 只是不再借世界物品广播这条路出门。
+  /// </para>
+  /// </remarks>
+  public IReadOnlyList<ItemMutation> DrainWorldMutations()
+  {
+    lock (_gate)
+    {
+      if (_pending.Count == 0)
+      {
+        return Array.Empty<ItemMutation>();
+      }
+
+      List<ItemMutation> worldOnly = new(_pending.Count);
+      while (_pending.TryDequeue(out ItemMutation mutation))
+      {
+        if (mutation.Kind == ItemChangeKind.Transfer || !mutation.Item.IsEmbodied)
+        {
+          continue;
+        }
+
+        worldOnly.Add(mutation);
+      }
+
+      return worldOnly.Count == 0 ? Array.Empty<ItemMutation>() : worldOnly;
     }
   }
 

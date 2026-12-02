@@ -19,7 +19,7 @@ namespace Terraria.Share.Combat;
 /// 且 N..N+D-1 受保护、N+D 起放行，受保护 tick 数恰好是 D（参考端 NPC.immune 先递减再判定）。
 /// </para>
 /// <para>
-/// 形状与 ProjectileHitImmunityStateComponent 一致（稀疏表 + Prune），并且它是一个组件，
+/// 形状与 PhysicsContactImmunityStateComponent 一致（稀疏表 + Prune），并且它是一个组件，
 /// 不是注入到系统里的可变队列。
 /// </para>
 /// </remarks>

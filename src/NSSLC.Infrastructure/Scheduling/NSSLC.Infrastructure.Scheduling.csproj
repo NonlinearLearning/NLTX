@@ -12,5 +12,6 @@
     <PackageReference Include="Arch.System" Version="1.1.0" />
     <Compile Include="*.cs" />
     <Compile Include="Dag/*.cs" />
+    <Compile Include="Binding/*.cs" />
   </ItemGroup>
 </Project>

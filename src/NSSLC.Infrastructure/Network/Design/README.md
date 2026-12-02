@@ -20,15 +20,16 @@
 ## 阅读顺序
 
 1. [领域术语](CONTEXT.md)：区分协议配置、消息、玩家槽位、连接代次和游戏会话。
-2. [网络领域模型与网关职责](2026-10-03-network-domain-and-gateway.md)：关系、握手状态机、拦截及转发。
-3. [消息读写 API 与文件布局](2026-10-03-packet-io-api.md)：普通 packet 类型桥接、完整帧、读写完成语义和生成代码接入。
-4. [缓冲、发送、连接与重试](2026-10-03-buffer-connection-retry.md)：内存拥有期、背压、慢连接、取消和断线恢复。
-5. 全部 162 个消息的处理矩阵（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/plans/2026-10-03-network-special-packet-matrix.md`，不在本仓库内）：逐 ID 源码依据、建议 owner 和开放限制；另列包 82 的 15 个模块。
-6. NetCoreServer 网络研究（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/research/2026-10-03-netcoreserver-gateway-evidence.md`）：版本证据、官方源码、.NET 缓冲和重试资料。
-7. 调查与交付报告（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/reports/2026-10-03-network-gateway-design-report.md`）：结论、证据限制、交付清单、实施顺序与验收目标。
-8. [实施报告](2026-10-03-network-gateway-implementation.md)：实际实现范围、验证与限制。
-9. [宿主接入说明](2026-10-03-network-host-integration.md)：事实表、owner 端口、启动、缓存与重连。
-10. [真实客户端无界面网络测试](2026-10-05-headless-real-client.md)：原客户端协议收发、运行脚本与验证范围。
+2. [NLTX 通信入站网关三契约](2026-11-29-nltx-communication-ingress-gateway-contracts.md)：在同一网络项目内区分 Network module、Gateway API 和 Server coordination API，定义 FrameContract、ValidationContract、权威转发计划、SliceContract，以及接收/更新/发送的 R0–R5 时点分类；发送执行仍不在范围内。
+3. [网络领域模型与网关职责](2026-10-03-network-domain-and-gateway.md)：历史网关模型、握手状态机、拦截及转发；与新三契约冲突处以后者为准。
+4. [消息读写 API 与文件布局](2026-10-03-packet-io-api.md)：普通 packet 类型桥接、完整帧、读写完成语义和生成代码接入。
+5. [缓冲、发送、连接与重试](2026-10-03-buffer-connection-retry.md)：内存拥有期、背压、慢连接、取消和断线恢复。
+6. 全部 162 个消息的处理矩阵（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/plans/2026-10-03-network-special-packet-matrix.md`，不在本仓库内）：逐 ID 源码依据、建议 owner 和开放限制；另列包 82 的 15 个模块。
+7. NetCoreServer 网络研究（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/research/2026-10-03-netcoreserver-gateway-evidence.md`）：版本证据、官方源码、.NET 缓冲和重试资料。
+8. 调查与交付报告（外部资料，原路径 `D:/ProjectItem/SourceCode/Net/NetWork/docs/reports/2026-10-03-network-gateway-design-report.md`）：结论、证据限制、交付清单、实施顺序与验收目标。
+9. [实施报告](2026-10-03-network-gateway-implementation.md)：历史基础设施实现范围、验证与限制。
+10. [宿主接入说明](2026-10-03-network-host-integration.md)：事实表、owner 端口、启动、缓存与重连。
+11. [真实客户端无界面网络测试](2026-10-05-headless-real-client.md)：原客户端协议收发、运行脚本与验证范围。
 
 ## 本轮基线
 

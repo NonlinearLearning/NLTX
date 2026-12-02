@@ -1,5 +1,9 @@
 # 实体定义与组件协作
 
+实体冷却计数与有限寿命计时能力已归入 [`BasicAtom`](../BasicAtom/README.md) 的
+[`Cooldown`](../BasicAtom/Cooldown/README.md) 和 [`Lifetime`](../BasicAtom/Lifetime/README.md)。相关类型继续使用
+`Terraria.Share.Entities` 命名空间以保持现有调用兼容。本目录继续负责实体终止协调与最终销毁。
+
 ## NSSLC ECS 组织入口
 
 `Terraria.Entity.EcsServer` 是 NSSLC 自身的 ECS 组合边界。它接收一个由宿主提供的
@@ -60,16 +64,55 @@ EntityDefinition（例如 Slime）
   └─ AiComponent（SlimeAiBehavior）
 ```
 
+## 实体生成
+
+实体实例创建代码归入 [`World/ComponentSystem/EntitySpawn`](../../World/ComponentSystem/EntitySpawn/EntitySpawnRequestSystem.cs)。
+迁移后的公共类型继续使用 `Terraria.Share.Entities` 命名空间，以保持现有内容目录与宿主调用兼容。
+
+| 类型 | 职责 |
+| --- | --- |
+| `EntitySpawnRequest` | 实例级输入：定义 id、归属句柄、归因、世界坐标、阵营、tick |
+| `EntitySpawnQueueComponent` / `EntitySpawnQueue` | 世界级单例 tick 队列，严格同 tick 排空 |
+| `EntitySpawnOwner` | 定义查找、组件组合装配、deferred ticket、registry 注册、失败清理 |
+| `EntitySpawnRequestSystem` | 每 tick 排空请求并逐条保留 `EntitySpawnResult` |
+| `IEntityDefinitionResolver` | 只读定义端口；内容目录只需交出"按 id 取定义" |
+| `EntitySystem<TEntity>` | 根据已注册定义执行同步或 deferred 创建 |
+| `ArchEntityDefinitionHost` | 将定义组件组合写入 Arch 并登记运行时身份 |
+| `EcsServerEntityCreationTicket` | 在 command buffer playback 后解析实体与运行时句柄 |
+
+排队生成的来源域只提交请求，不自行装配组件或登记句柄。生成 owner 不认识任何内容族，
+定义通过 `IEntityDefinitionResolver` 取得，实例级输入只有归属、归因、位置与阵营。
+`DefinitionUnknown` 与 `OwnerUnavailable` 逐条返回；deferred 创建的句柄在 playback 前不登记，
+discard 时由 `EcsServerEntityCreationTicket` 回滚。
+
+## 实体终止与生命周期协调
+
+有限寿命计时由 `BasicAtom/Lifetime` 推进；共享实体域统一协调终止请求与最终销毁：
+
+| 类型 | 职责 |
+| --- | --- |
+| `LifetimeStateComponent` | 剩余寿命 tick；状态与推进系统位于 [`BasicAtom/Lifetime`](../BasicAtom/Lifetime/README.md)，内容只提供初始值 |
+| `EntityLifecycleStateComponent` | 活动 / 已排队终止 / 已终止；物理响应、命中裁决与终止提交读同一相位 |
+| `EntityTerminationQueueComponent` / `EntityTerminationQueue` | 世界级单例 tick 队列，按句柄维护请求号序列 |
+| `EntityLifecycleOwner` | 终止资格、按 owner 批量终止、句柄历史、CommandBuffer 销毁 |
+| `EntityTerminationCommitSystem` | 每 tick 排空队列：按句柄去重、取原因优先级、逐条提交 |
+| `EntityTerminationReasonPriority` | 同一 tick 多原因的稳定排序（证据越具体越靠前） |
+| `EntityTerminationJournal` | 已终止句柄历史：把"已终止"与"陈旧句柄"分开 |
+
+任何内容族想结束一个实体都只写 `EntityTerminationQueueComponent`；直接 `World.Destroy` 绕过
+这条路径会同时丢掉原因、去重和句柄历史。到期与"命中耗尽"共用同一条销毁路径，因此两者
+同时发生在同一 tick 时，原因取更具体的那条（撞到东西 > 预算耗尽 > 时间到点 > 外部清理）。
+
 ## 类型定义和运行时协作
 
 | 层 | 责任 |
 | --- | --- |
 | `EntityDefinition` | 类型标识、初始组件工厂、必需组件和 AI 声明 |
-| `EntityDefinitionBuilder` | 防止同一组件重复注册，检查定义级依赖 |
-| `EntityDefinitionRegistry` | 注册和查找不可变定义；不保存实例 |
-| `IEntityDefinitionHost<TEntity>` | 由服务器实现，把完整组件集合原子映射到 Arch 实体并登记身份 |
+| `EntityBuilder` | 防止同一组件重复注册，检查定义级依赖 |
+| `EntityRegistry` | 注册和查找不可变定义；不保存实例 |
+| `IEntityDefinitionHost<TEntity>` | 宿主把完整组件集合原子映射到 Arch 实体并登记身份 |
 | `IDeferredEntityDefinitionHost<TEntity>` | 可选的 Tick 提交宿主，返回 playback 后解析的实体创建 ticket |
-| `EntityDefinitionSystem<TEntity>` | 读取定义、创建独立组件值并调用同步或 deferred 宿主入口 |
+| `EntitySystem<TEntity>` | 读取定义、创建独立组件值并调用同步或 deferred 宿主入口 |
 | `EcsServerEntityCreationTicket` | 保存 buffered entity、初始组件和 runtime handle 的提交后解析边界 |
 | `AiEntitySystem` | 为带 `AiComponent` 的实体维护独立绑定，读取宿主快照并返回结果 |
 | 运动、物理、战斗系统 | 读取组件和 AI 意图，按各自规则提交真实状态变化 |
